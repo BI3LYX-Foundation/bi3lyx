@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget id="org.bi3lyx.wallet.experimental" version="0.1.0" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
+  <name>BI3LYX Wallet Experimental</name>
+  <description>Experimental local BI3LYX wallet prototype. Not for Mainnet funds.</description>
+  <content src="index.html" />
+  <access origin="none" />
+  <allow-navigation href="file://*" />
+  <hook type="before_prepare" src="scripts/copy-shared-ui.cjs" />
+  <hook type="before_compile" src="scripts/remove-android-storage-permissions.cjs" />
+  <preference name="AndroidXEnabled" value="true" />
+  <preference name="DisallowOverscroll" value="true" />
+  <preference name="Fullscreen" value="false" />
+  <platform name="android">
+    <preference name="AndroidTargetSdkVersion" value="36" />
+    <preference name="AndroidMinSdkVersion" value="24" />
+  </platform>
+</widget>

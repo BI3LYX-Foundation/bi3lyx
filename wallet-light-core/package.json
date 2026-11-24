@@ -1,0 +1,22 @@
+{
+  "name": "@bi3lyx/wallet-light-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": "./index.js",
+  "description": "Experimental BI3LYX wallet cryptography and BIP157/BIP158 P2P client primitives",
+  "scripts": {
+    "test": "node --test",
+    "test:p2p-regtest": "node integration/p2p-regtest.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@scure/bip32": "2.2.0",
+    "@scure/bip39": "2.4.0",
+    "bitcoinjs-lib": "7.0.5",
+    "tiny-secp256k1": "2.2.4"
+  }
+}

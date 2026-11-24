@@ -1,0 +1,10 @@
+{
+  "name": "bi3lyx-wallet-android-node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bi3lyx/wallet-light-core": "file:../../../wallet-light-core",
+    "qrcode": "1.5.4"
+  }
+}
