@@ -1,0 +1,20 @@
+[Unit]
+Description=BI3LYX explorer block and address indexer (user service)
+
+[Service]
+Type=simple
+WorkingDirectory=/home/khaled/BI3LYX-WEBSITE
+Environment=BI3LYX_CORE_RPC_URL=http://127.0.0.1:19332/
+Environment=BI3LYX_CORE_COOKIE_PATH=/home/khaled/bi3lyx-mainnet/.cookie
+Environment=BI3LYX_EXPLORER_DB_PATH=/home/khaled/bi3lyx-explorer/index.sqlite
+UMask=0077
+ExecStart=/home/khaled/BI3LYX-WEBSITE/node_modules/.bin/tsx /home/khaled/BI3LYX-WEBSITE/scripts/explorer-indexer.ts
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

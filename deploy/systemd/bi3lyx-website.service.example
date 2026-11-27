@@ -1,0 +1,41 @@
+# EXEMPLE — Ne pas installer sans validation.
+# Adapter l'utilisateur, les chemins et l'emplacement de Node.js.
+# Le service écoute uniquement en local ; Nginx assure l'exposition publique.
+
+[Unit]
+Description=Site officiel BI3LYX (Next.js standalone)
+Documentation=https://bi3lyx.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bi3lyx
+Group=bi3lyx
+WorkingDirectory=/var/www/bi3lyx-website
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=127.0.0.1
+Environment=NEXT_TELEMETRY_DISABLED=1
+EnvironmentFile=-/etc/bi3lyx-website.env
+ExecStart=/usr/bin/node /var/www/bi3lyx-website/server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGINT
+
+# Durcissement systemd
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/www/bi3lyx-website/.next/cache
+
+[Install]
+WantedBy=multi-user.target

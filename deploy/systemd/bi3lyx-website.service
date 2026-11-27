@@ -1,0 +1,46 @@
+# Service systemd utilisateur installé sur le serveur Contabo.
+# Fichier réel : /home/khaled/.config/systemd/user/bi3lyx-website.service
+# Démarrage au boot assuré par `loginctl enable-linger khaled`.
+#
+# Installation :
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now bi3lyx-website.service
+#
+# Après un `npm run build`, redémarrer le service :
+#   systemctl --user restart bi3lyx-website.service
+
+[Unit]
+Description=Site officiel BI3LYX (Next.js standalone, production)
+Documentation=https://bi3lyx.com
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/khaled/BI3LYX-WEBSITE
+Environment=NODE_ENV=production
+Environment=PORT=3001
+Environment=HOSTNAME=0.0.0.0
+Environment=NEXT_TELEMETRY_DISABLED=1
+Environment=NEXT_PUBLIC_SITE_URL=https://bi3lyx.com
+EnvironmentFile=-/home/khaled/BI3LYX-WEBSITE/.env.local
+ExecStart=/usr/bin/node /home/khaled/BI3LYX-WEBSITE/.next/standalone/server.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+SyslogIdentifier=bi3lyx-website
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=default.target
