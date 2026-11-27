@@ -1,0 +1,105 @@
+{
+  "name": "bi3lyx-wallet-test",
+  "version": "0.1.0-test2",
+  "private": true,
+  "type": "module",
+  "author": {
+    "name": "BI3LYX",
+    "email": "bi3lyx@proton.me"
+  },
+  "homepage": "https://github.com/BI3LYX-Foundation/bi3lyx",
+  "desktopName": "bi3lyx-wallet-test",
+  "description": "Isolated BI3LYX local wallet test profile; not a production release",
+  "main": "main.js",
+  "scripts": {
+    "test": "node --test && node --test ../wallet-ui/test/*.test.mjs",
+    "prestart": "node ../wallet-ui/copy-assets.cjs desktop",
+    "start": "electron .",
+    "predist:linux": "node ../wallet-ui/copy-assets.cjs desktop",
+    "dist:linux": "electron-builder --linux deb",
+    "predist:windows": "node ../wallet-ui/copy-assets.cjs desktop",
+    "dist:windows": "electron-builder --win zip --x64 --publish never --config.directories.output=dist-windows"
+  },
+  "dependencies": {
+    "@bi3lyx/wallet-light-core": "file:../wallet-light-core",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "electron": "45.3.0",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "@electron/universal": {
+      "minimatch": "11.0.1"
+    },
+    "app-builder-lib": {
+      "minimatch": "11.0.1"
+    }
+  },
+  "build": {
+    "appId": "org.bi3lyx.wallet.test",
+    "productName": "BI3LYX Wallet Test",
+    "directories": {
+      "output": "dist-mockup-20261112"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2 | libasound2t64"
+      ]
+    },
+    "extraResources": [
+      {
+        "from": "README-WINDOWS.txt",
+        "to": "README-WINDOWS.txt"
+      }
+    ],
+    "files": [
+      "app-path.js",
+      "main.js",
+      "test-profile.js",
+      "preload.cjs",
+      "wallet-session.js",
+      "README-WINDOWS.txt",
+      "index.html",
+      "presentation.js",
+      "language.js",
+      "renderer.js",
+      "styles.css",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "icon": "../wallet-ui/bi3lyx-icon.png",
+      "category": "Finance",
+      "syncDesktopName": true,
+      "maintainer": "BI3LYX <bi3lyx@proton.me>",
+      "executableName": "bi3lyx-wallet-test",
+      "artifactName": "bi3lyx-wallet-test-${version}-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        "zip"
+      ],
+      "icon": "../wallet-ui/bi3lyx-icon.ico",
+      "artifactName": "bi3lyx-wallet-${version}-${arch}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  }
+}

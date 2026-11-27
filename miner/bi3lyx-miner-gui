@@ -1,0 +1,183 @@
+#!/usr/bin/python3
+
+import os
+import queue
+import shutil
+import signal
+import subprocess
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+
+class MinerWindow:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("BI3LYX Miner")
+        self.root.minsize(620, 430)
+        self.process = None
+        self.output = queue.Queue()
+
+        frame = ttk.Frame(root, padding=16)
+        frame.pack(fill="both", expand=True)
+        frame.columnconfigure(1, weight=1)
+
+        ttk.Label(frame, text="Adresse de paiement BI3LYX").grid(
+            row=0, column=0, columnspan=3, sticky="w"
+        )
+        self.address = tk.StringVar()
+        ttk.Entry(frame, textvariable=self.address).grid(
+            row=1, column=0, columnspan=3, sticky="ew", pady=(4, 12)
+        )
+
+        ttk.Label(frame, text="Dossier de données Core").grid(
+            row=2, column=0, columnspan=3, sticky="w"
+        )
+        self.data_dir = tk.StringVar(value=str(Path.home() / ".bi3lyx"))
+        ttk.Entry(frame, textvariable=self.data_dir).grid(
+            row=3, column=0, columnspan=2, sticky="ew", pady=(4, 12)
+        )
+        ttk.Button(frame, text="Parcourir…", command=self.choose_data_dir).grid(
+            row=3, column=2, padx=(8, 0), pady=(4, 12)
+        )
+
+        ttk.Label(frame, text="Threads CPU (maximum 2)").grid(
+            row=4, column=0, sticky="w"
+        )
+        self.threads = tk.IntVar(value=1)
+        ttk.Spinbox(
+            frame,
+            from_=1,
+            to=min(2, os.cpu_count() or 1),
+            textvariable=self.threads,
+            width=5,
+        ).grid(row=4, column=1, sticky="w")
+
+        self.status = tk.StringVar(value="Arrêté — aucun minage ne démarre automatiquement.")
+        ttk.Label(frame, textvariable=self.status, wraplength=570).grid(
+            row=5, column=0, columnspan=3, sticky="w", pady=(12, 6)
+        )
+
+        self.log = tk.Text(frame, height=12, state="disabled", wrap="word")
+        self.log.grid(row=6, column=0, columnspan=3, sticky="nsew", pady=(4, 12))
+        frame.rowconfigure(6, weight=1)
+
+        actions = ttk.Frame(frame)
+        actions.grid(row=7, column=0, columnspan=3, sticky="e")
+        self.start_button = ttk.Button(actions, text="Démarrer", command=self.start)
+        self.start_button.pack(side="left", padx=(0, 8))
+        self.stop_button = ttk.Button(
+            actions, text="Arrêter", command=self.stop, state="disabled"
+        )
+        self.stop_button.pack(side="left")
+
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.after(150, self.read_output)
+
+    def choose_data_dir(self):
+        selected = filedialog.askdirectory(initialdir=self.data_dir.get())
+        if selected:
+            self.data_dir.set(selected)
+
+    def start(self):
+        if self.process is not None:
+            return
+        address = self.address.get().strip()
+        if not address:
+            messagebox.showerror("Adresse requise", "Saisissez une adresse BI3LYX Mainnet.")
+            return
+        try:
+            threads = self.threads.get()
+        except (tk.TclError, ValueError):
+            messagebox.showerror("Threads invalides", "Choisissez un ou deux threads CPU.")
+            return
+        if threads < 1 or threads > min(2, os.cpu_count() or 1):
+            messagebox.showerror("Threads invalides", "Choisissez un ou deux threads CPU.")
+            return
+        miner = shutil.which("bi3lyx-miner")
+        if miner is None:
+            messagebox.showerror(
+                "Mineur introuvable",
+                "Le programme bi3lyx-miner n'est pas installé ou absent du PATH.",
+            )
+            return
+        if not messagebox.askyesno(
+            "Confirmer le démarrage",
+            "Le mineur utilisera le CPU de cet ordinateur et ne garantit aucune "
+            "récompense. Le réseau Mainnet doit déjà avoir dépassé Genesis et le "
+            "nœud Core doit être synchronisé et connecté à au moins un pair P2P. Continuer ?",
+        ):
+            return
+        command = [
+            miner,
+            "--address",
+            address,
+            "--datadir",
+            self.data_dir.get(),
+            "--threads",
+            str(threads),
+        ]
+        try:
+            self.process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as error:
+            self.process = None
+            messagebox.showerror("Démarrage impossible", str(error))
+            return
+        self.start_button.configure(state="disabled")
+        self.stop_button.configure(state="normal")
+        self.status.set("Mineur en cours — arrêt possible à tout moment.")
+        threading.Thread(target=self.collect_output, daemon=True).start()
+
+    def collect_output(self):
+        process = self.process
+        if process is not None and process.stdout is not None:
+            for line in process.stdout:
+                self.output.put(line.rstrip())
+            self.output.put(None)
+
+    def read_output(self):
+        while True:
+            try:
+                line = self.output.get_nowait()
+            except queue.Empty:
+                break
+            if line is None:
+                process = self.process
+                if process is not None:
+                    self.status.set(f"Arrêté (code de sortie {process.poll()}).")
+                self.process = None
+                self.start_button.configure(state="normal")
+                self.stop_button.configure(state="disabled")
+                continue
+            self.log.configure(state="normal")
+            self.log.insert("end", line + "\n")
+            self.log.see("end")
+            self.log.configure(state="disabled")
+        self.root.after(150, self.read_output)
+
+    def stop(self):
+        if self.process is not None and self.process.poll() is None:
+            self.status.set("Arrêt demandé…")
+            self.process.send_signal(signal.SIGINT)
+
+    def close(self):
+        if self.process is not None and self.process.poll() is None:
+            self.process.send_signal(signal.SIGTERM)
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    MinerWindow(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

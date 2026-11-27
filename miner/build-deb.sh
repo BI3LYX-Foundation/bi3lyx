@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+OUTPUT_DIR=${1:-"$SCRIPT_DIR/dist"}
+VERSION=0.1.0~preview3
+STAGING=$(mktemp -d "${TMPDIR:-/tmp}/bi3lyx-miner-package.XXXXXX")
+trap 'rm -rf -- "$STAGING"' EXIT
+trap 'exit 1' HUP INT TERM
+
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR=$(CDPATH= cd -- "$OUTPUT_DIR" && pwd)
+
+if ! command -v go >/dev/null 2>&1; then
+    echo "Go 1.23 or newer is required." >&2
+    exit 1
+fi
+if ! command -v dpkg-deb >/dev/null 2>&1; then
+    echo "dpkg-deb is required to build the Debian package." >&2
+    exit 1
+fi
+
+mkdir -p "$OUTPUT_DIR" \
+    "$STAGING/DEBIAN" \
+    "$STAGING/usr/bin" \
+    "$STAGING/usr/share/applications" \
+    "$STAGING/usr/share/doc/bi3lyx-miner"
+
+cd "$SCRIPT_DIR"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
+    -o "$STAGING/usr/bin/bi3lyx-miner" .
+install -m 0755 bi3lyx-miner-gui "$STAGING/usr/bin/bi3lyx-miner-gui"
+install -m 0644 bi3lyx-miner.desktop "$STAGING/usr/share/applications/bi3lyx-miner.desktop"
+install -m 0644 README.md "$STAGING/usr/share/doc/bi3lyx-miner/README.md"
+install -m 0644 ../../COPYING "$STAGING/usr/share/doc/bi3lyx-miner/copyright"
+
+cat >"$STAGING/DEBIAN/control" <<EOF
+Package: bi3lyx-miner
+Version: $VERSION
+Section: net
+Priority: optional
+Architecture: amd64
+Maintainer: BI3LYX local preview build
+Depends: python3 (>= 3.9), python3-tk
+Description: Experimental BI3LYX Mainnet CPU miner
+ Manual-start solo miner for a local BI3LYX Core node.
+ The miner refuses to request work at Genesis or while Core is syncing.
+ Unsigned preview package; its checksum is not signed.
+ This is not an official or stable release.
+EOF
+
+OUTPUT="$OUTPUT_DIR/bi3lyx-miner_${VERSION}_amd64.deb"
+dpkg-deb --build --root-owner-group "$STAGING" "$OUTPUT"
+PACKAGE_NAME=$(basename -- "$OUTPUT")
+(cd "$OUTPUT_DIR" && sha256sum "$PACKAGE_NAME") | tee "$OUTPUT.sha256"

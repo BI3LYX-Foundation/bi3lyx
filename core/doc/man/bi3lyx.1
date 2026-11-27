@@ -1,0 +1,59 @@
+.\" Adapted for BI3LYX Core from the Bitcoin Core 32.1 help2man page; regenerate after the first build.
+.TH BI3LYX "1" "November 2026" "bi3lyx v1.0.0" "User Commands"
+.SH NAME
+bi3lyx \- manual page for bi3lyx v1.0.0
+.SH SYNOPSIS
+.B bi3lyx
+[\fI\,OPTIONS\/\fR] \fI\,COMMAND\/\fR...
+.SH OPTIONS
+.TP
+\fB\-m\fR, \fB\-\-multiprocess\fR
+Run multiprocess binaries bi3lyx\-node-ipc, bi3lyx\-gui.
+.TP
+\fB\-M\fR, \fB\-\-monolithic\fR
+Run monolithic binaries bi3lyx-node, bi3lyx\-qt. (Default behavior)
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show version information
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Show full help message
+.SS "Commands:"
+.TP
+gui [ARGS]
+Start GUI, equivalent to running 'bi3lyx\-qt [ARGS]' or 'bi3lyx\-gui [ARGS]'.
+.TP
+node [ARGS]
+Start node, equivalent to running 'bi3lyx-node [ARGS]' or 'bi3lyx\-node-ipc [ARGS]'.
+.TP
+rpc [ARGS]
+Call RPC method, equivalent to running 'bi3lyx\-cli \fB\-named\fR [ARGS]'.
+.TP
+wallet [ARGS]
+Call wallet command, equivalent to running 'bi3lyx\-wallet [ARGS]'.
+.TP
+tx [ARGS]
+Manipulate hex\-encoded transactions, equivalent to running 'bi3lyx\-tx [ARGS]'.
+.TP
+help
+Show full help message.
+.SS "Additional less commonly used commands:"
+.TP
+bench [ARGS]
+Run bench command, equivalent to running 'bench_bitcoin [ARGS]'.
+.IP
+chainstate [ARGS] Run BI3LYX kernel chainstate util, equivalent to running 'bi3lyx\-chainstate [ARGS]'.
+test [ARGS]       Run unit tests, equivalent to running 'test_bitcoin [ARGS]'.
+test\-gui [ARGS]   Run GUI unit tests, equivalent to running 'test_bi3lyx\-qt [ARGS]'.
+.SH COPYRIGHT
+Copyright (C) 2009-2026 The Bitcoin Core developers
+
+Please contribute if you find Bitcoin Core useful. Visit
+<https://bitcoincore.org/> for further information about the software.
+The source code is available from <https://github.com/bitcoin/bitcoin>.
+
+This is experimental software.
+Distributed under the MIT software license, see the accompanying file COPYING
+or <https://opensource.org/license/MIT>
+.SH "SEE ALSO"
+bi3lyx(1), bi3lyx-node(1), bi3lyx-cli(1), bi3lyx-tx(1), bi3lyx-wallet(1), bi3lyx-util(1), bi3lyx-qt(1)

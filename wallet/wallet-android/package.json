@@ -1,0 +1,24 @@
+{
+  "name": "bi3lyx-wallet-android",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Experimental BI3LYX Wallet Android prototype",
+  "scripts": {
+    "postinstall": "node scripts/patch-nodejs-mobile-hooks.cjs",
+    "test": "node --test test/*.test.mjs && node --test ../wallet-ui/test/*.test.mjs",
+    "build:android": "cordova build android --debug"
+  },
+  "devDependencies": {
+    "cordova": "13.0.0",
+    "cordova-android": "15.1.0",
+    "nodejs-mobile-cordova": "0.4.3"
+  },
+  "cordova": {
+    "platforms": [
+      "android"
+    ],
+    "plugins": {
+      "nodejs-mobile-cordova": {}
+    }
+  }
+}

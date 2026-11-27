@@ -1,0 +1,7 @@
+/dist/
+__pycache__/
+*.pyc
+*.deb
+*.sha256
+*.log
+.env

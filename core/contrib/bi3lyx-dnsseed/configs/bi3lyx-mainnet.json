@@ -1,0 +1,13 @@
+{
+  "Name": "BI3LYX Mainnet",
+  "Desc": "BI3LYX Mainnet peer discovery",
+  "ID": "0xa75913b3",
+  "Port": 19333,
+  "Pver": 70001,
+  "GenesisHash": "000000012db612919be93d12c148f4a14bd14b0d08163ab3e55b07cc4a6bfeb8",
+  "RequiredServices": 9,
+  "DNSName": "seed.bi3lyx.com",
+  "TTL": 300,
+  "InitialIPs": [],
+  "Seeders": []
+}

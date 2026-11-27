@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=BI3LYX Core Wallet
+Comment=Full-node wallet for the BI3LYX network
+Exec=bi3lyx-qt
+Terminal=false
+Categories=Finance;Network;

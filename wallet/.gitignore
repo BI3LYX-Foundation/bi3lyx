@@ -1,0 +1,37 @@
+# Dependencies and generated installations
+node_modules/
+**/node_modules/
+platforms/
+plugins/
+
+# Build and package outputs
+dist/
+dist-*/
+build/
+build*/
+*.deb
+*.apk
+*.aab
+*.zip
+*.exe
+
+# Local state and caches
+__pycache__/
+*.py[cod]
+.cache/
+*.log
+test/cache/
+.env
+.env.*
+
+# Wallet and credential data
+wallet.dat
+*.wallet
+*.bi3bak
+.cookie
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore

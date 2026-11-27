@@ -1,0 +1,61 @@
+# Patterns that are specific to a text editor, IDE, operating system, or user
+# environment are not added here. They should be added to your local gitignore
+# file instead:
+# https://docs.github.com/en/get-started/git-basics/ignoring-files#configuring-ignored-files-for-all-repositories-on-your-computer
+
+# Build subdirectories.
+/*build*
+!/build-aux
+!/build_msvc
+
+*.pyc
+
+# Only ignore unexpected patches
+*.patch
+!ci/test/*.patch
+!contrib/guix/patches/*.patch
+!depends/patches/**/*.patch
+
+/CMakeUserPresets.json
+
+# Previous releases
+/releases
+
+# cargo default target dir
+target/
+
+/guix-build-*
+
+/ci/scratch/
+
+# BI3LYX generated and local artifacts
+/build*/
+/test/cache/
+/**/node_modules/
+/**/dist*/
+/**/platforms/
+/**/plugins/
+/**/__pycache__/
+/**/*.py[cod]
+/**/*.deb
+/**/*.apk
+/**/*.aab
+/**/*.exe
+/**/*.zip
+/.env
+/.env.*
+/reports/
+/RAPPORT-*.md
+/CHANTIER-*.md
+/BI3LYX_AUDIT_*.md
+/PLAN-PUBLICATION-OFFICIELLE-BI3LYX.md
+/LICENCES-BI3LYX-PREPARATION.md
+/contrib/release/SHA256SUMS.local-unreleased
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+.cookie
+wallet.dat

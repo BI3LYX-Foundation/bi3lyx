@@ -1,0 +1,33 @@
+# /etc/conf.d/bi3lyx-node: config file for /etc/init.d/bi3lyx-node
+
+# Config file location
+#BI3LYX_NODE_CONFIGFILE="/etc/bi3lyx/bi3lyx.conf"
+
+# What directory to write pidfile to? (created and owned by $BI3LYX_NODE_USER)
+#BI3LYX_NODE_PIDDIR="/var/run/bi3lyx"
+
+# What filename to give the pidfile
+#BI3LYX_NODE_PIDFILE="${BI3LYX_NODE_PIDDIR}/bi3lyx.pid"
+
+# Where to write BI3LYX data (be mindful that the blockchain is large)
+#BI3LYX_NODE_DATADIR="/var/lib/bi3lyx"
+
+# User and group to own the BI3LYX Node process
+#BI3LYX_NODE_USER="bi3lyx"
+#BI3LYX_NODE_GROUP="bi3lyx"
+
+# Path to the BI3LYX Node executable
+#BI3LYX_NODE_BIN="/usr/bin/bi3lyx-node"
+
+# Nice value to run BI3LYX Node under
+#BI3LYX_NODE_NICE=0
+
+# Additional options (avoid -conf and -datadir, use flags above)
+#BI3LYX_NODE_OPTS=""
+
+# The timeout in seconds OpenRC will wait for BI3LYX Node to terminate
+# after a SIGTERM has been raised.
+# Note that this will be mapped as argument to start-stop-daemon's
+# '--retry' option, which means you can specify a retry schedule
+# here. For more information see man 8 start-stop-daemon.
+BI3LYX_NODE_SIGTERM_TIMEOUT=600

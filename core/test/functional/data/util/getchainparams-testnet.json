@@ -1,0 +1,21 @@
+{
+  "chain": "test",
+  "test_chain": true,
+  "genesis": "000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943",
+  "subsidy_halving_interval": 210000,
+  "pow": {
+    "limit": "00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "target_spacing": 600,
+    "difficulty_retarget_interval": 2016,
+    "mindiff_blocks": "yes"
+  },
+  "net": {
+    "default_port": 29333,
+    "magic": "b31359a8",
+    "dns_seeds": [
+    ]
+  },
+  "addresses": {
+    "bech32_hrp": "tbi3"
+  }
+}
