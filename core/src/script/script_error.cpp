@@ -113,6 +113,12 @@ std::string ScriptErrorString(const ScriptError serror)
             return "OP_IF/NOTIF argument must be minimal in tapscript";
         case SCRIPT_ERR_TAPSCRIPT_EMPTY_PUBKEY:
             return "Empty public key in tapscript";
+        case SCRIPT_ERR_BI3QS_WITNESS_SIZE:
+            return "BI3-QS witness must have exactly 4 items of sizes 64, 2420, 33 and 1312 bytes";
+        case SCRIPT_ERR_BI3QS_ECDSA_SIG:
+            return "Invalid BI3-QS ECDSA signature";
+        case SCRIPT_ERR_BI3QS_MLDSA_SIG:
+            return "Invalid BI3-QS ML-DSA-44 signature";
         case SCRIPT_ERR_OP_CODESEPARATOR:
             return "Using OP_CODESEPARATOR in non-witness script";
         case SCRIPT_ERR_SIG_FINDANDDELETE:

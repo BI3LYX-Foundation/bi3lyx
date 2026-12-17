@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <script/bi3qs.h>
 #include <script/sign.h>
 
 #include <addresstype.h>
@@ -801,6 +802,10 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
             sigdata.scriptWitness.stack = std::move(result);
         }
         result.clear();
+    } else if (whichType == TxoutType::WITNESS_UNKNOWN && !P2SH && bi3qs::IsBI3QSScript(fromPubKey)) {
+        // BI3-QS inputs are signed by bi3qs_signrawtransaction (doc/bi3-qs.md). The generic signer
+        // cannot produce them, but must keep a witness that is already there (e.g. mixed transactions).
+        sigdata.witness = true;
     } else if (solved && whichType == TxoutType::WITNESS_UNKNOWN) {
         sigdata.witness = true;
     }

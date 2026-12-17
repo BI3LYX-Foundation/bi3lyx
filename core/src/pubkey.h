@@ -214,6 +214,10 @@ public:
      */
     bool Verify(const uint256& hash, const std::vector<unsigned char>& vchSig) const;
 
+    /** BI3-QS: verify a 64-byte compact (r||s) ECDSA signature. High-S signatures are rejected
+     *  (no normalization), so the encoding is non-malleable. */
+    bool VerifyECDSACompactLowS(const uint256& hash, std::span<const unsigned char> sig64) const;
+
     /**
      * Check whether a signature is normalized (lower-S).
      */

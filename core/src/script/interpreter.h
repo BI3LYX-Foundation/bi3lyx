@@ -146,6 +146,10 @@ enum class script_verify_flag_name : uint8_t {
     // Making unknown public key versions (in BIP 342 scripts) non-standard
     SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE,
 
+    // BI3-QS: hybrid ECDSA + ML-DSA-44 validation of witness v2 outputs (doc/bi3-qs.md)
+    //
+    SCRIPT_VERIFY_BI3QS,
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -285,6 +289,12 @@ public:
         return false;
     }
 
+    /** BI3-QS hybrid check: both signatures over the same BIP341-derived message (doc/bi3-qs.md). */
+    virtual bool CheckBI3QSSignature(std::span<const unsigned char> ecdsa_sig, std::span<const unsigned char> mldsa_sig, std::span<const unsigned char> ecdsa_pubkey, std::span<const unsigned char> mldsa_pubkey, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const
+    {
+        return false;
+    }
+
     virtual bool CheckLockTime(const CScriptNum& nLockTime) const
     {
          return false;
@@ -330,6 +340,7 @@ public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, const PrecomputedTransactionData& txdataIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(&txdataIn) {}
     bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override;
     bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override;
+    bool CheckBI3QSSignature(std::span<const unsigned char> ecdsa_sig, std::span<const unsigned char> mldsa_sig, std::span<const unsigned char> ecdsa_pubkey, std::span<const unsigned char> mldsa_pubkey, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override;
     bool CheckLockTime(const CScriptNum& nLockTime) const override;
     bool CheckSequence(const CScriptNum& nSequence) const override;
 };
@@ -353,6 +364,11 @@ public:
     bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override
     {
         return m_checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror);
+    }
+
+    bool CheckBI3QSSignature(std::span<const unsigned char> ecdsa_sig, std::span<const unsigned char> mldsa_sig, std::span<const unsigned char> ecdsa_pubkey, std::span<const unsigned char> mldsa_pubkey, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override
+    {
+        return m_checker.CheckBI3QSSignature(ecdsa_sig, mldsa_sig, ecdsa_pubkey, mldsa_pubkey, execdata, serror);
     }
 
     bool CheckLockTime(const CScriptNum& nLockTime) const override

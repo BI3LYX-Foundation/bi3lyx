@@ -297,6 +297,20 @@ bool CPubKey::Verify(const uint256 &hash, const std::vector<unsigned char>& vchS
     return secp256k1_ecdsa_verify(secp256k1_context_static, &sig, hash.begin(), &pubkey);
 }
 
+bool CPubKey::VerifyECDSACompactLowS(const uint256& hash, std::span<const unsigned char> sig64) const
+{
+    if (!IsValid() || sig64.size() != 64) return false;
+    secp256k1_pubkey pubkey;
+    secp256k1_ecdsa_signature sig;
+    if (!secp256k1_ec_pubkey_parse(secp256k1_context_static, &pubkey, vch, size())) return false;
+    // Rejects r or s == 0 or >= group order.
+    if (!secp256k1_ecdsa_signature_parse_compact(secp256k1_context_static, &sig, sig64.data())) return false;
+    // secp256k1_ecdsa_verify itself fails on high-S; the explicit check documents the rule.
+    secp256k1_ecdsa_signature normalized;
+    if (secp256k1_ecdsa_signature_normalize(secp256k1_context_static, &normalized, &sig)) return false;
+    return secp256k1_ecdsa_verify(secp256k1_context_static, &sig, hash.begin(), &pubkey);
+}
+
 bool CPubKey::RecoverCompact(const uint256 &hash, const std::vector<unsigned char>& vchSig) {
     if (vchSig.size() != COMPACT_SIGNATURE_SIZE)
         return false;

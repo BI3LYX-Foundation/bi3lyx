@@ -13,6 +13,7 @@
 #include <consensus/validation.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
+#include <script/bi3qs.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/solver.h>
@@ -231,6 +232,10 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
         if (whichType == TxoutType::NONSTANDARD) {
             state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs", strprintf("input %u script unknown", i));
             return state;
+        } else if (whichType == TxoutType::WITNESS_UNKNOWN && bi3qs::IsBI3QSScript(prev.scriptPubKey)) {
+            // BI3-QS (witness v2, 32-byte program): a defined program type, fully checked by the
+            // interpreter (SCRIPT_VERIFY_BI3QS). Before activation such spends are refused by the
+            // "bi3qs-not-active" mempool rule and by DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM.
         } else if (whichType == TxoutType::WITNESS_UNKNOWN) {
             // WITNESS_UNKNOWN failures are typically also caught with a policy
             // flag in the script interpreter, but it can be helpful to catch

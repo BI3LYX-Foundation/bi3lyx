@@ -151,6 +151,9 @@ public:
      */
     bool Sign(const uint256& hash, std::vector<unsigned char>& vchSig, bool grind = true, uint32_t test_case = 0) const;
 
+    /** BI3-QS: 64-byte compact (r||s) low-S ECDSA signature (RFC6979 nonce). */
+    bool SignECDSACompact(const uint256& hash, std::vector<unsigned char>& sig64) const;
+
     /**
      * Create a compact signature (65 bytes), which allows reconstructing the used public key.
      * The format is one header byte, followed by two times 32 bytes for the serialized r and s values.

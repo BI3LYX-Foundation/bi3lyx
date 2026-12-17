@@ -40,6 +40,7 @@
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <random.h>
+#include <script/bi3qs.h>
 #include <script/script.h>
 #include <script/sigcache.h>
 #include <signet.h>
@@ -900,6 +901,25 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     // Check for non-standard witnesses.
     if (tx.HasWitness() && m_pool.m_opts.require_standard && !IsWitnessStandard(tx, m_view)) {
         return state.Invalid(TxValidationResult::TX_WITNESS_MUTATED, "bad-witness-nonstandard");
+    }
+
+    // BI3-QS safety net (policy only, applies even with -acceptnonstdtxn): until the deployment is
+    // active, witness v2 outputs are anyone-can-spend at the consensus level. Never relay or mine
+    // a transaction that would put funds there or spend from there before activation.
+    if (!DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_BI3QS)) {
+        int witness_version;
+        std::vector<unsigned char> witness_program;
+        for (const CTxOut& txout : tx.vout) {
+            if (txout.scriptPubKey.IsWitnessProgram(witness_version, witness_program) && witness_version == bi3qs::WITNESS_VERSION) {
+                return state.Invalid(TxValidationResult::TX_NOT_STANDARD, "bi3qs-not-active", "output to witness v2 before BI3-QS activation");
+            }
+        }
+        for (const CTxIn& txin : tx.vin) {
+            const CScript& prev_spk{m_view.AccessCoin(txin.prevout).out.scriptPubKey};
+            if (prev_spk.IsWitnessProgram(witness_version, witness_program) && witness_version == bi3qs::WITNESS_VERSION) {
+                return state.Invalid(TxValidationResult::TX_NOT_STANDARD, "bi3qs-not-active", "spend of witness v2 before BI3-QS activation");
+            }
+        }
     }
 
     int64_t nSigOpsCost = GetTransactionSigOpCost(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS);
@@ -2282,6 +2302,11 @@ script_verify_flags GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
     // Enforce BIP147 NULLDUMMY (activated simultaneously with segwit)
     if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_SEGWIT)) {
         flags |= SCRIPT_VERIFY_NULLDUMMY;
+    }
+
+    // Enforce BI3-QS hybrid post-quantum witness v2 rules (doc/bi3-qs.md)
+    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_BI3QS)) {
+        flags |= SCRIPT_VERIFY_BI3QS;
     }
 
     return flags;

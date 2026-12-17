@@ -235,6 +235,18 @@ bool CKey::Sign(const uint256 &hash, std::vector<unsigned char>& vchSig, bool gr
     return true;
 }
 
+bool CKey::SignECDSACompact(const uint256& hash, std::vector<unsigned char>& sig64) const
+{
+    if (!keydata) return false;
+    secp256k1_ecdsa_signature sig;
+    int ret = secp256k1_ecdsa_sign(secp256k1_context_sign, &sig, hash.begin(), UCharCast(begin()), secp256k1_nonce_function_rfc6979, nullptr);
+    assert(ret);
+    sig64.resize(64);
+    secp256k1_ecdsa_signature_serialize_compact(secp256k1_context_static, sig64.data(), &sig); // libsecp256k1 always signs low-S
+    // Additional verification step to prevent using a potentially corrupted signature
+    return GetPubKey().VerifyECDSACompactLowS(hash, sig64);
+}
+
 bool CKey::VerifyPubKey(const CPubKey& pubkey) const {
     if (pubkey.IsCompressed() != fCompressed) {
         return false;

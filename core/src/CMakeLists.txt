@@ -79,6 +79,7 @@ add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
   primitives/block.cpp
   primitives/transaction.cpp
   pubkey.cpp
+  script/bi3qs.cpp
   script/interpreter.cpp
   script/script.cpp
   script/script_error.cpp
@@ -273,6 +274,7 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   rpc/mining.cpp
   rpc/net.cpp
   rpc/node.cpp
+  rpc/bi3qs.cpp
   rpc/output_script.cpp
   rpc/rawtransaction.cpp
   rpc/server.cpp

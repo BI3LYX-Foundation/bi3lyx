@@ -5,6 +5,7 @@
 add_library(bitcoin_crypto STATIC EXCLUDE_FROM_ALL
   $<$<NOT:$<STREQUAL:${CMAKE_SYSTEM_NAME},Generic>>:aes.cpp>
   chacha20.cpp
+  mldsa44.cpp
   chacha20poly1305.cpp
   hex_base.cpp
   hkdf_sha256_32.cpp
@@ -23,9 +24,25 @@ add_library(bitcoin_crypto STATIC EXCLUDE_FROM_ALL
   $<$<NOT:$<STREQUAL:${CMAKE_SYSTEM_NAME},Generic>>:../support/lockedpool.cpp>
 )
 
+# BI3-QS: vendored ML-DSA-44 (NIST FIPS 204) reference implementation from PQClean (CC0).
+# See src/crypto/mldsa44/README.md.
+add_library(bitcoin_mldsa44 STATIC EXCLUDE_FROM_ALL
+  mldsa44/fips202.c
+  mldsa44/ntt.c
+  mldsa44/packing.c
+  mldsa44/poly.c
+  mldsa44/polyvec.c
+  mldsa44/reduce.c
+  mldsa44/rounding.c
+  mldsa44/sign.c
+  mldsa44/symmetric-shake.c
+)
+set_target_properties(bitcoin_mldsa44 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+
 target_link_libraries(bitcoin_crypto
   PRIVATE
     core_interface
+    bitcoin_mldsa44
 )
 
 if(HAVE_SSE41)

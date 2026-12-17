@@ -10,6 +10,7 @@
 #include <crypto/sha256.h>
 #include <prevector.h>
 #include <pubkey.h>
+#include <script/bi3qs.h>
 #include <script/script.h>
 #include <serialize.h>
 #include <span.h>
@@ -1426,7 +1427,8 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
     for (size_t inpos = 0; inpos < txTo.vin.size() && !(uses_bip143_segwit && uses_bip341_taproot); ++inpos) {
         if (!txTo.vin[inpos].scriptWitness.IsNull()) {
             if (m_spent_outputs_ready && m_spent_outputs[inpos].scriptPubKey.size() == 2 + WITNESS_V1_TAPROOT_SIZE &&
-                m_spent_outputs[inpos].scriptPubKey[0] == OP_1) {
+                (m_spent_outputs[inpos].scriptPubKey[0] == OP_1 || m_spent_outputs[inpos].scriptPubKey[0] == OP_2)) {
+                // BI3-QS: witness v2 spends (OP_2 <32 bytes>) reuse the BIP341 sighash, so they need the same data.
                 // Treat every witness-bearing spend with 34-byte scriptPubKey that starts with OP_1 as a Taproot
                 // spend. This only works if spent_outputs was provided as well, but if it wasn't, actual validation
                 // will fail anyway. Note that this branch may trigger for scriptPubKeys that aren't actually segwit
@@ -1752,6 +1754,34 @@ bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<cons
 }
 
 template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckBI3QSSignature(std::span<const unsigned char> ecdsa_sig, std::span<const unsigned char> mldsa_sig, std::span<const unsigned char> ecdsa_pubkey_in, std::span<const unsigned char> mldsa_pubkey, ScriptExecutionData& execdata, ScriptError* serror) const
+{
+    // Sizes are enforced by the caller (VerifyWitnessProgram).
+    assert(ecdsa_sig.size() == bi3qs::ECDSA_SIG_SIZE && mldsa_sig.size() == bi3qs::MLDSA_SIG_SIZE);
+    assert(ecdsa_pubkey_in.size() == bi3qs::ECDSA_PUBKEY_SIZE && mldsa_pubkey.size() == bi3qs::MLDSA_PUBKEY_SIZE);
+
+    // Message: BIP341 key-path sighash (SIGHASH_DEFAULT, no annex) commits to every input's amount and
+    // scriptPubKey, then domain-separated so it can never collide with a Taproot/Schnorr message.
+    if (!this->txdata) return HandleMissingData(m_mdb);
+    uint256 sighash;
+    if (!SignatureHashSchnorr(sighash, execdata, *txTo, nIn, SIGHASH_DEFAULT, SigVersion::TAPROOT, *this->txdata, m_mdb)) {
+        return set_error(serror, SCRIPT_ERR_BI3QS_ECDSA_SIG);
+    }
+    const uint256 msg{bi3qs::ComputeMessage(sighash)};
+
+    // 1) classical half: compact low-S ECDSA (cheap, checked first)
+    const CPubKey ecdsa_pubkey{ecdsa_pubkey_in};
+    if (!ecdsa_pubkey.IsFullyValid() || !ecdsa_pubkey.IsCompressed() || !ecdsa_pubkey.VerifyECDSACompactLowS(msg, ecdsa_sig)) {
+        return set_error(serror, SCRIPT_ERR_BI3QS_ECDSA_SIG);
+    }
+    // 2) post-quantum half: ML-DSA-44 (FIPS 204, pure, context "BI3LYX-QS-v2")
+    if (!mldsa44::Verify(mldsa_sig, msg, bi3qs::MLDSAContext(), mldsa_pubkey)) {
+        return set_error(serror, SCRIPT_ERR_BI3QS_MLDSA_SIG);
+    }
+    return true;
+}
+
+template <class T>
 bool GenericTransactionSignatureChecker<T>::CheckLockTime(const CScriptNum& nLockTime) const
 {
     // There are two kinds of nLockTime: lock-by-blockheight
@@ -1997,6 +2027,30 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             }
             return set_success(serror);
         }
+    } else if (witversion == bi3qs::WITNESS_VERSION && program.size() == bi3qs::PROGRAM_SIZE && !is_p2sh) {
+        // BI3-QS: hybrid ECDSA + ML-DSA-44 (doc/bi3-qs.md)
+        if (!(flags & SCRIPT_VERIFY_BI3QS)) {
+            // Not yet active: behave exactly like any other unknown witness program.
+            if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM) {
+                return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+            }
+            return set_success(serror);
+        }
+        if (stack.size() != bi3qs::WITNESS_STACK_SIZE ||
+            stack[0].size() != bi3qs::ECDSA_SIG_SIZE || stack[1].size() != bi3qs::MLDSA_SIG_SIZE ||
+            stack[2].size() != bi3qs::ECDSA_PUBKEY_SIZE || stack[3].size() != bi3qs::MLDSA_PUBKEY_SIZE) {
+            return set_error(serror, SCRIPT_ERR_BI3QS_WITNESS_SIZE);
+        }
+        const uint256 commitment{bi3qs::ComputeCommitment(stack[2], stack[3])};
+        if (memcmp(commitment.begin(), program.data(), bi3qs::PROGRAM_SIZE) != 0) {
+            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+        execdata.m_annex_present = false; // BI3-QS has no annex
+        execdata.m_annex_init = true;
+        if (!checker.CheckBI3QSSignature(stack[0], stack[1], stack[2], stack[3], execdata, serror)) {
+            return false; // serror is set
+        }
+        return set_success(serror);
     } else if (!is_p2sh && CScript::IsPayToAnchor(witversion, program)) {
         return true;
     } else {
@@ -2200,6 +2254,7 @@ const std::map<std::string, script_verify_flag_name>& ScriptFlagNamesToEnum()
         FLAG_NAME(DISCOURAGE_UPGRADABLE_PUBKEYTYPE),
         FLAG_NAME(DISCOURAGE_OP_SUCCESS),
         FLAG_NAME(DISCOURAGE_UPGRADABLE_TAPROOT_VERSION),
+        FLAG_NAME(BI3QS),
     };
 #undef FLAG_NAME
     return g_names_to_enum;
