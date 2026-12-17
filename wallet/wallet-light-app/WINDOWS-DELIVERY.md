@@ -6,7 +6,7 @@
 
 ## Livrable
 
-- **Paquet :** `/home/khaled/BI3LYX-WORK/bitcoin-32.1-integration-20261110_0004/wallet-light-app/dist-windows/bi3lyx-wallet-0.1.0-x64-portable.zip`
+- **Paquet :** `wallet-light-app/dist-windows/bi3lyx-wallet-0.1.0-x64-portable.zip`
 - **Taille exacte :** 156 068 108 octets
 - **SHA-256 :** `ab4abfd161c0b14ece47c496dd09711710cce88c03f2eb654edc783f50650dda`
 - **Exécutable dans l’archive :** `BI3LYX Wallet Experimental.exe`

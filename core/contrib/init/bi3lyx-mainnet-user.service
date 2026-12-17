@@ -6,8 +6,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 UMask=0077
-ExecStart=/home/khaled/.local/bin/bi3lyx-node-mainnet -server=1 -datadir=/home/khaled/bi3lyx-mainnet -port=19333 -rpcport=19332 -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -addnode=198.245.56.228:19333 -bi3lyx-bootstrap-witness-host=127.0.0.1 -bi3lyx-bootstrap-witness-port=19445 -bi3lyx-bootstrap-witness-name=198.245.56.228 -bi3lyx-bootstrap-witness-ca=/home/khaled/.bi3lyx-witness/ca.crt -bi3lyx-bootstrap-witness-cert=/home/khaled/.bi3lyx-witness/client.crt -bi3lyx-bootstrap-witness-key=/home/khaled/.bi3lyx-witness/client.key -bi3lyx-bootstrap-anchor-host=127.0.0.1 -bi3lyx-bootstrap-anchor-port=19446 -bi3lyx-bootstrap-anchor-name=bi3lyxnode01.vps.webdock.cloud -bi3lyx-bootstrap-anchor-ca=/home/khaled/.bi3lyx-witness/ca.crt -bi3lyx-bootstrap-anchor-cert=/home/khaled/.bi3lyx-witness/client.crt -bi3lyx-bootstrap-anchor-key=/home/khaled/.bi3lyx-witness/client.key
-ExecStop=/home/khaled/.local/bin/bi3lyx-cli -datadir=/home/khaled/bi3lyx-mainnet stop
+ExecStart=%h/.local/bin/bi3lyx-node-mainnet -server=1 -datadir=%h/bi3lyx-mainnet -port=19333 -rpcport=19332 -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -addnode=198.245.56.228:19333 -bi3lyx-bootstrap-witness-host=127.0.0.1 -bi3lyx-bootstrap-witness-port=19445 -bi3lyx-bootstrap-witness-name=198.245.56.228 -bi3lyx-bootstrap-witness-ca=%h/.bi3lyx-witness/ca.crt -bi3lyx-bootstrap-witness-cert=%h/.bi3lyx-witness/client.crt -bi3lyx-bootstrap-witness-key=%h/.bi3lyx-witness/client.key -bi3lyx-bootstrap-anchor-host=127.0.0.1 -bi3lyx-bootstrap-anchor-port=19446 -bi3lyx-bootstrap-anchor-name=bi3lyxnode01.vps.webdock.cloud -bi3lyx-bootstrap-anchor-ca=%h/.bi3lyx-witness/ca.crt -bi3lyx-bootstrap-anchor-cert=%h/.bi3lyx-witness/client.crt -bi3lyx-bootstrap-anchor-key=%h/.bi3lyx-witness/client.key
+ExecStop=%h/.local/bin/bi3lyx-cli -datadir=%h/bi3lyx-mainnet stop
 TimeoutStopSec=600
 Restart=on-failure
 RestartSec=5s
@@ -15,7 +15,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/home/khaled/bi3lyx-mainnet
+ReadWritePaths=%h/bi3lyx-mainnet
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
