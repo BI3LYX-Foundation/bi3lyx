@@ -7,6 +7,7 @@
 #include <qt/receivecoinsdialog.h>
 #include <qt/forms/ui_receivecoinsdialog.h>
 
+#include <interfaces/node.h>
 #include <qt/addresstablemodel.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
@@ -21,6 +22,9 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QTextDocument>
+#include <QUrl>
+
+#include <univalue.h>
 
 ReceiveCoinsDialog::ReceiveCoinsDialog(const PlatformStyle *_platformStyle, QWidget *parent) :
     QDialog(parent, GUIUtil::dialog_flags),
@@ -99,6 +103,9 @@ void ReceiveCoinsDialog::setModel(WalletModel *_model)
         if (model->wallet().taprootEnabled()) {
             add_address_type(OutputType::BECH32M, tr("Bech32m (Taproot)"), tr("Bech32m (BIP-350) is an upgrade to Bech32, wallet support is still limited."));
         }
+        if (model->wallet().bi3qsDeployed()) {
+            add_address_type(OutputType::BI3QS, tr("Post-quantique (BI3-QS)"), tr("Adresse protégée contre les ordinateurs quantiques (signature ECDSA + ML-DSA-44). Les frais de dépense sont plus élevés."));
+        }
 
         // Set the button to be enabled or disabled based on whether the wallet can give out new addresses.
         ui->receiveButton->setEnabled(model->wallet().canGetAddresses());
@@ -143,6 +150,35 @@ void ReceiveCoinsDialog::updateDisplayUnit()
     }
 }
 
+bool ReceiveCoinsDialog::enableBI3QS()
+{
+    // First use: add the BI3-QS descriptors, derived from this wallet's existing HD seed, so the
+    // current backup phrase/seed also restores the new addresses (doc/bi3-qs.md, "Wallet").
+    const auto answer = QMessageBox::question(this, tr("Activer les adresses post-quantiques"),
+        tr("Ce wallet n'a pas encore d'adresses post-quantiques (BI3-QS).<br><br>"
+           "Elles seront créées à partir de la graine actuelle du wallet : vos fonds et vos adresses existantes ne changent pas.<br><br>"
+           "<b>Faites une nouvelle sauvegarde du wallet après cette opération.</b> "
+           "Les anciennes versions de BI3LYX ne pourront plus ouvrir ce wallet.<br><br>Continuer ?"),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes) return false;
+
+    WalletModel::UnlockContext ctx(model->requestUnlock());
+    if (!ctx.isValid()) return false;
+    try {
+        const QByteArray encoded_name = QUrl::toPercentEncoding(model->getWalletName());
+        UniValue params(UniValue::VARR);
+        params.push_back("bi3qs");
+        model->node().executeRpc("createwalletdescriptor", params, "/wallet/" + std::string(encoded_name.constData(), encoded_name.length()));
+    } catch (const UniValue& e) {
+        QMessageBox::critical(this, windowTitle(), tr("Impossible d'activer les adresses post-quantiques : %1").arg(QString::fromStdString(e.find_value("message").getValStr())));
+        return false;
+    } catch (const std::exception& e) {
+        QMessageBox::critical(this, windowTitle(), tr("Impossible d'activer les adresses post-quantiques : %1").arg(QString::fromStdString(e.what())));
+        return false;
+    }
+    return true;
+}
+
 void ReceiveCoinsDialog::on_receiveButton_clicked()
 {
     if(!model || !model->getOptionsModel() || !model->getAddressTableModel() || !model->getRecentRequestsTableModel())
@@ -152,6 +188,7 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     QString label = ui->reqLabel->text();
     /* Generate new receiving address */
     const OutputType address_type = (OutputType)ui->addressType->currentData().toInt();
+    if (address_type == OutputType::BI3QS && !model->wallet().bi3qsEnabled() && !enableBI3QS()) return;
     address = model->getAddressTableModel()->addRow(AddressTableModel::Receive, label, "", address_type);
 
     switch(model->getAddressTableModel()->getEditStatus())

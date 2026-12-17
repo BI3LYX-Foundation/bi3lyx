@@ -21,6 +21,7 @@ enum class OutputType {
     BECH32,
     BECH32M,
     UNKNOWN,
+    BI3QS, //!< BI3-QS hybrid post-quantum witness v2 (doc/bi3-qs.md). Appended: values are stored in wallets.
 };
 
 inline constexpr auto OUTPUT_TYPES = std::array{
@@ -28,6 +29,16 @@ inline constexpr auto OUTPUT_TYPES = std::array{
     OutputType::P2SH_SEGWIT,
     OutputType::BECH32,
     OutputType::BECH32M,
+};
+
+/** OUTPUT_TYPES plus BI3QS: the types a wallet may have an active ScriptPubKeyMan for. BI3QS is not
+ *  in OUTPUT_TYPES, so it is never set up automatically (use createwalletdescriptor "bi3qs"). */
+inline constexpr auto WALLET_OUTPUT_TYPES = std::array{
+    OutputType::LEGACY,
+    OutputType::P2SH_SEGWIT,
+    OutputType::BECH32,
+    OutputType::BECH32M,
+    OutputType::BI3QS,
 };
 
 std::optional<OutputType> ParseOutputType(std::string_view str);

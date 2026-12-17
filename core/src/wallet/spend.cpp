@@ -6,6 +6,7 @@
 #include <common/args.h>
 #include <common/messages.h>
 #include <common/system.h>
+#include <chainparams.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
@@ -16,6 +17,7 @@
 #include <primitives/transaction.h>
 #include <primitives/transaction_identifier.h>
 #include <script/script.h>
+#include <script/bi3qs.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
 #include <util/check.h>
@@ -1086,6 +1088,16 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
 {
     AssertLockHeld(wallet.cs_wallet);
 
+    // BI3-QS (doc/bi3-qs.md): the network refuses witness v2 outputs before the activation height.
+    // Refuse here instead of creating a wallet transaction that can never confirm.
+    if (wallet.GetLastBlockHeight() + 1 < Params().GetConsensus().BI3QSHeight) {
+        for (const auto& recipient : vecSend) {
+            if (OutputTypeFromDestination(recipient.dest) == OutputType::BI3QS) {
+                return util::Error{strprintf(_("BI3-QS post-quantum addresses are not active yet on this network (activation at block %d)."), Params().GetConsensus().BI3QSHeight)};
+            }
+        }
+    }
+
     FastRandomContext rng_fast;
     CMutableTransaction txNew; // The resulting transaction that we make
 
@@ -1106,7 +1118,19 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     coin_selection_params.tx_noinputs_size = 10 + GetSizeOfCompactSize(vecSend.size()); // bytes for output count
 
     CAmount recipients_sum = 0;
-    const OutputType change_type = wallet.TransactionChangeType(coin_control.m_change_type ? *coin_control.m_change_type : wallet.m_default_change_type, vecSend);
+    OutputType change_type = wallet.TransactionChangeType(coin_control.m_change_type ? *coin_control.m_change_type : wallet.m_default_change_type, vecSend);
+    // BI3-QS (doc/bi3-qs.md): change of a spend from post-quantum coins stays post-quantum, unless
+    // a change type was explicitly requested.
+    if (!coin_control.m_change_type && !wallet.m_default_change_type && change_type != OutputType::BI3QS &&
+        wallet.GetScriptPubKeyMan(OutputType::BI3QS, /*internal=*/true)) {
+        for (const COutPoint& outpoint : coin_control.ListSelected()) {
+            const CWalletTx* wtx{wallet.GetWalletTx(outpoint.hash)};
+            if (wtx && outpoint.n < wtx->GetTx()->vout.size() && bi3qs::IsBI3QSScript(wtx->GetTx()->vout[outpoint.n].scriptPubKey)) {
+                change_type = OutputType::BI3QS;
+                break;
+            }
+        }
+    }
     ReserveDestination reservedest(&wallet, change_type);
     unsigned int outputs_to_subtract_fee_from = 0; // The number of outputs which we are subtracting the fee from
     for (const auto& recipient : vecSend) {

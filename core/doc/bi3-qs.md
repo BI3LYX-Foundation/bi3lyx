@@ -1,6 +1,6 @@
 # BI3-QS v2 : sorties hybrides ECDSA + ML-DSA-44 (witness v2)
 
-Statut : **EXPÉRIMENTAL, regtest uniquement.** Le déploiement est `NEVER_ACTIVE` sur mainnet, testnet, testnet4 et signet.
+Statut : **activation mainnet au bloc 990** (BI3LYX Core 1.1.0). Non déployé sur testnet, testnet4 et signet ; toujours actif en regtest.
 Ce document décrit exactement ce que la branche `bi3-qs/hybrid-v2` implémente.
 
 ## 1. Objectif
@@ -78,11 +78,12 @@ Les vérifications se font dans cet ordre :
 
 ## 4. Activation
 
-- Le déploiement BIP9 s'appelle `bi3qs` (bit 3) et le flag de script `SCRIPT_VERIFY_BI3QS`.
-- En regtest, il est `ALWAYS_ACTIVE`. On peut forcer l'inactivité avec `-vbparams=bi3qs:-2:0`.
-- Sur les autres réseaux, il est `NEVER_ACTIVE`. **Les paramètres d'activation mainnet restent à décider** : signalisation par les mineurs ou hauteur fixe coordonnée.
+- Activation à **hauteur fixe** (déploiement « buried » `bi3qs`, `Consensus::Params::BI3QSHeight`) ; flag de script `SCRIPT_VERIFY_BI3QS`, posé pour tout bloc de hauteur ≥ `BI3QSHeight`.
+- **Mainnet : bloc 990**, non modifiable par option. Choisi le 17/12/2026 à la hauteur 978, après vérification qu'aucune sortie witness v2 ou supérieure n'existait dans la chaîne : appliquer les règles à partir de 990 ne peut donc invalider aucun bloc passé, même si des nœuds sont mis à jour après ce bloc. Tant que tous les nœuds ne sont pas à jour, **n'utilisez pas d'adresse BI3-QS**.
+- Testnet, testnet4, signet : non déployé (`BI3QSHeight = INT_MAX`).
+- Regtest : actif dès la genèse ; `-testactivationheight=bi3qs@N` pour le décaler.
 - **Garde-fou de politique.** Tant que le déploiement n'est pas actif, le mempool refuse avec `bi3qs-not-active` toute transaction qui crée une sortie witness v2 ou en dépense une, même avec `-acceptnonstdtxn`. Une sortie v2 créée avant l'activation serait en effet dépensable par n'importe qui.
-- Les RPC `bi3qs_*` refusent aussi de fonctionner tant que le déploiement n'est pas actif.
+- Les RPC `bi3qs_*` refusent aussi de fonctionner tant que le déploiement n'est pas actif, et le wallet refuse d'envoyer vers une adresse BI3-QS avant la hauteur d'activation (au lieu de créer une transaction qui ne pourrait jamais être confirmée).
 
 ## 5. Coût
 
@@ -103,12 +104,21 @@ ecdsa_secret = TaggedHash("BI3QS/ECDSA-key", S)     (clé secp256k1)
 mldsa_seed   = TaggedHash("BI3QS/MLDSA-seed", S)    (ML-DSA.KeyGen_internal, FIPS 204)
 ```
 
-Pour l'intégration aux wallets (phase 2), `S` sera dérivée de la seed BIP39 par un chemin BIP32 durci dédié. Ce chemin reste à normaliser : `m/2200'/20261109'/compte'/0/i` est une **proposition** non figée.
+Dans le wallet du nœud, `S` est la clé privée BIP32 de l'index courant du descripteur `bi3qs()` (section 6 bis).
 Les signatures ML-DSA sont produites en mode « hedged » : l'aléa vient de `GetStrongRandBytes`, ce qui renforce la protection contre les attaques par canaux auxiliaires.
 
 RPC :
 - `bi3qs_keygen [seed]` renvoie la graine (**secrète**), l'adresse, le scriptPubKey et les deux clés publiques ;
 - `bi3qs_signrawtransaction hex [seeds] [prevtxs]` signe les entrées BI3-QS. Les autres entrées se signent avec les commandes habituelles, dans n'importe quel ordre.
+
+## 6 bis. Wallet du nœud (BI3LYX Core / Qt)
+
+- Descripteur `bi3qs(KEY)` : une sortie BI3-QS dont le secret `S` est la clé privée de `KEY`. Généré par le wallet sur le chemin `m/24377'/coin'/compte'/{0,1}/*` (24377 = « BI3QS » sur un clavier téléphonique ; coin = 20261109 sur mainnet, 1 sur les réseaux de test), à partir de la **graine HD existante** du wallet : la sauvegarde actuelle permet donc aussi de retrouver les adresses BI3-QS.
+- Les clés publiques BI3-QS ne se déduisent pas d'une xpub : il faut la clé privée une fois par adresse. Le wallet les calcule en remplissant le keypool (wallet déverrouillé) et les garde dans le cache du descripteur (enregistrement `walletdescriptorbi3qscache`). Un wallet chiffré et verrouillé distribue les adresses déjà préparées ; `keypoolrefill` (déverrouillé) en prépare d'autres.
+- Activation dans un wallet : `createwalletdescriptor bi3qs` (ou, dans l'interface Qt, « Recevoir » → type « Post-quantique (BI3-QS) », qui le propose au premier usage). Jamais automatique.
+- Ensuite : `getnewaddress "" bi3qs`, et les commandes habituelles (`sendtoaddress`, `send`, PSBT, Qt) signent les entrées BI3-QS. La monnaie rendue est BI3-QS si un destinataire est BI3-QS ou si une entrée choisie à la main est BI3-QS (sauf `change_type`/`-changetype` explicite). Pour que toute monnaie rendue soit BI3-QS : `-changetype=bi3qs`.
+- **Compatibilité descendante :** une fois `bi3qs()` ajouté, un wallet ne peut plus être ouvert par une version antérieure à 1.1.0. Sauvegardez le wallet **avant** et **après** l'activation.
+- Test : `test/functional/wallet_bi3qs.py` (réception, dépense, monnaie rendue, frais, redémarrage, chiffrement, restauration, refus avant activation).
 
 ## 7. Implémentation
 
@@ -119,12 +129,12 @@ RPC :
   - préfixe `BI3QS_` sur les symboles Keccak.
 - Validation : 300 cas différentiels contre **OpenSSL 3.5** (clés et signatures déterministes identiques octet par octet, vérifications croisées, cas négatifs), ainsi que des vecteurs de référence dans `src/test/bi3qs_tests.cpp`.
 - Consensus : `src/script/interpreter.cpp` (`VerifyWitnessProgram` et `CheckBI3QSSignature`) et `src/script/bi3qs.{h,cpp}`.
-- Tests : `src/test/bi3qs_tests.cpp` (unitaires) et `test/functional/feature_bi3qs.py` (bout en bout).
+- Tests : `src/test/bi3qs_tests.cpp` (unitaires), `test/functional/feature_bi3qs.py` (consensus, bout en bout) et `test/functional/wallet_bi3qs.py` (wallet).
 
-## 8. Hors périmètre de cette phase (à faire avant tout mainnet)
+## 8. Reste à faire
 
 1. Revue de code indépendante et audit cryptographique.
 2. Fuzzing des nouveaux chemins (`script_flags`, cible dédiée à `VerifyWitnessProgram`).
-3. Intégration aux wallets : descripteurs, PSBT, wallets web, Android et desktop, dérivation BIP32 normalisée.
-4. Décision et calendrier d'activation mainnet, puis mise à jour coordonnée de tous les nœuds.
+3. Wallets légers (web, Android, desktop Electron) : non pris en charge pour l'instant ; seul le wallet du nœud (Core/Qt) gère BI3-QS.
+4. Mise à jour coordonnée de tous les nœuds mainnet avant la première utilisation.
 5. Communication aux détenteurs. Dès aujourd'hui, et sans attendre BI3-QS, **ne pas réutiliser d'adresse** : environ 26 % des BI3 se trouvent sur des adresses dont la clé publique est déjà exposée.

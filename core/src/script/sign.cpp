@@ -7,6 +7,7 @@
 #include <script/sign.h>
 
 #include <addresstype.h>
+#include <bi3qs_keys.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <hash.h>
@@ -15,6 +16,7 @@
 #include <policy/policy.h>
 #include <prevector.h>
 #include <primitives/transaction.h>
+#include <random.h>
 #include <script/keyorigin.h>
 #include <script/miniscript.h>
 #include <script/script.h>
@@ -114,6 +116,30 @@ bool MutableTransactionSignatureCreator::CreateSchnorrSig(const SigningProvider&
     if (!key.SignSchnorr(*hash, sig, merkle_root, {})) return false;
     if (m_options.sighash_type) sig.push_back(m_options.sighash_type);
     return true;
+}
+
+bool MutableTransactionSignatureCreator::CreateBI3QSWitness(const SigningProvider& provider, const BI3QSPubInfo& info, std::vector<std::vector<unsigned char>>& stack) const
+{
+    // BI3-QS signs the BIP341 key-path message with SIGHASH_DEFAULT only.
+    if (m_options.sighash_type != SIGHASH_DEFAULT && m_options.sighash_type != SIGHASH_ALL) return false;
+    if (!m_txdata || !m_txdata->m_bip341_taproot_ready || !m_txdata->m_spent_outputs_ready) return false;
+
+    CKey secret;
+    if (!provider.GetKey(info.secret_keyid, secret)) return false;
+    BI3QSKeys keys;
+    if (!DeriveBI3QSKeys(std::span<const unsigned char>{UCharCast(secret.data()), secret.size()}, keys)) return false;
+    if (keys.ecdsa_pubkey != info.ecdsa_pubkey ||
+        !std::equal(keys.mldsa_pubkey.begin(), keys.mldsa_pubkey.end(), info.mldsa_pubkey.begin(), info.mldsa_pubkey.end())) return false;
+
+    ScriptExecutionData execdata;
+    execdata.m_annex_init = true;
+    execdata.m_annex_present = false;
+    uint256 sighash;
+    if (!SignatureHashSchnorr(sighash, execdata, m_txto, nIn, SIGHASH_DEFAULT, SigVersion::TAPROOT, *m_txdata, MissingDataBehavior::FAIL)) return false;
+
+    std::array<unsigned char, mldsa44::RND_SIZE> rnd;
+    GetStrongRandBytes(rnd);
+    return SignBI3QS(keys, bi3qs::ComputeMessage(sighash), rnd, stack);
 }
 
 std::vector<uint8_t> MutableTransactionSignatureCreator::CreateMuSig2Nonce(const SigningProvider& provider, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const CPubKey& part_pubkey, const uint256* leaf_hash, const uint256* merkle_root, SigVersion sigversion, const SignatureData& sigdata) const
@@ -655,8 +681,13 @@ static bool SignStep(const SigningProvider& provider, const BaseSignatureCreator
     switch (whichTypeRet) {
     case TxoutType::NONSTANDARD:
     case TxoutType::NULL_DATA:
-    case TxoutType::WITNESS_UNKNOWN:
         return false;
+    case TxoutType::WITNESS_UNKNOWN: {
+        if (sigversion != SigVersion::BASE || !bi3qs::IsBI3QSScript(scriptPubKey)) return false;
+        BI3QSPubInfo info;
+        if (!provider.GetBI3QSInfo(uint256{std::span{vSolutions[1]}}, info)) return false;
+        return creator.CreateBI3QSWitness(provider, info, ret);
+    }
     case TxoutType::PUBKEY:
         if (!CreateSig(creator, sigdata, provider, sig, CPubKey(vSolutions[0]), scriptPubKey, sigversion)) return false;
         ret.push_back(std::move(sig));
@@ -803,9 +834,11 @@ bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreato
         }
         result.clear();
     } else if (whichType == TxoutType::WITNESS_UNKNOWN && !P2SH && bi3qs::IsBI3QSScript(fromPubKey)) {
-        // BI3-QS inputs are signed by bi3qs_signrawtransaction (doc/bi3-qs.md). The generic signer
-        // cannot produce them, but must keep a witness that is already there (e.g. mixed transactions).
+        // BI3-QS (doc/bi3-qs.md): signed here when the provider knows the output's keys; otherwise
+        // keep a witness that is already there (e.g. signed by bi3qs_signrawtransaction).
         sigdata.witness = true;
+        if (solved) sigdata.scriptWitness.stack = std::move(result);
+        result.clear();
     } else if (solved && whichType == TxoutType::WITNESS_UNKNOWN) {
         sigdata.witness = true;
     }
@@ -950,6 +983,7 @@ public:
     DummySignatureChecker() = default;
     bool CheckECDSASignature(const std::vector<unsigned char>& sig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override { return sig.size() != 0; }
     bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror) const override { return sig.size() != 0; }
+    bool CheckBI3QSSignature(std::span<const unsigned char> ecdsa_sig, std::span<const unsigned char> mldsa_sig, std::span<const unsigned char> ecdsa_pubkey, std::span<const unsigned char> mldsa_pubkey, ScriptExecutionData& execdata, ScriptError* serror) const override { return true; }
     bool CheckLockTime(const CScriptNum& nLockTime) const override { return true; }
     bool CheckSequence(const CScriptNum& nSequence) const override { return true; }
 };
@@ -983,6 +1017,12 @@ public:
     bool CreateSchnorrSig(const SigningProvider& provider, std::vector<unsigned char>& sig, const XOnlyPubKey& pubkey, const uint256* leaf_hash, const uint256* tweak, SigVersion sigversion) const override
     {
         sig.assign(64, '\000');
+        return true;
+    }
+    bool CreateBI3QSWitness(const SigningProvider& provider, const BI3QSPubInfo& info, std::vector<std::vector<unsigned char>>& stack) const override
+    {
+        stack = {std::vector<unsigned char>(bi3qs::ECDSA_SIG_SIZE, 0), std::vector<unsigned char>(bi3qs::MLDSA_SIG_SIZE, 0),
+                 std::vector<unsigned char>(info.ecdsa_pubkey.begin(), info.ecdsa_pubkey.end()), info.mldsa_pubkey};
         return true;
     }
     std::vector<uint8_t> CreateMuSig2Nonce(const SigningProvider& provider, const CPubKey& aggregate_pubkey, const CPubKey& script_pubkey, const CPubKey& part_pubkey, const uint256* leaf_hash, const uint256* merkle_root, SigVersion sigversion, const SignatureData& sigdata) const override

@@ -58,6 +58,7 @@ RPCMethod getnewaddress()
         }
         output_type = parsed.value();
     }
+    EnsureOutputTypeDeployed(output_type);
 
     auto op_dest = pwallet->GetNewDestination(output_type, label);
     if (!op_dest) {
@@ -104,6 +105,7 @@ RPCMethod getrawchangeaddress()
         }
         output_type = parsed.value();
     }
+    EnsureOutputTypeDeployed(output_type);
 
     auto op_dest = pwallet->GetNewChangeDestination(output_type);
     if (!op_dest) {

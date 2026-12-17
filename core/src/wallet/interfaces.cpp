@@ -4,6 +4,7 @@
 
 #include <interfaces/wallet.h>
 
+#include <chainparams.h>
 #include <common/args.h>
 #include <consensus/amount.h>
 #include <interfaces/chain.h>
@@ -506,6 +507,8 @@ public:
         auto spk_man = m_wallet->GetScriptPubKeyMan(OutputType::BECH32M, /*internal=*/false);
         return spk_man != nullptr;
     }
+    bool bi3qsDeployed() override { return Params().GetConsensus().BI3QSHeight != std::numeric_limits<int>::max(); }
+    bool bi3qsEnabled() override { return m_wallet->GetScriptPubKeyMan(OutputType::BI3QS, /*internal=*/false) != nullptr; }
     OutputType getDefaultAddressType() override { return m_wallet->m_default_address_type; }
     CAmount getDefaultMaxTxFee() override { return m_wallet->m_default_max_tx_fee; }
     void remove() override

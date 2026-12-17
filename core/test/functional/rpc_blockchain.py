@@ -223,6 +223,7 @@ class BlockchainTest(BitcoinTestFramework):
             'bip65': {'type': 'buried', 'active': True, 'height': 4},
             'csv': {'type': 'buried', 'active': True, 'height': 5},
             'segwit': {'type': 'buried', 'active': True, 'height': 6},
+            'bi3qs': {'type': 'buried', 'active': True, 'height': 0},
             'testdummy': {
                 'type': 'bip9',
                 'bip9': {
@@ -243,19 +244,6 @@ class BlockchainTest(BitcoinTestFramework):
                     'signalling': '#'*(height-143),
                 },
                 'active': False
-            },
-            'bi3qs': {
-                'type': 'bip9',
-                'height': 0,
-                'active': True,
-                'bip9': {
-                    'start_time': -1,  # ALWAYS_ACTIVE on regtest
-                    'timeout': 0x7fffffffffffffff,
-                    'min_activation_height': 0,
-                    'status': 'active',
-                    'since': 0,
-                    'status_next': 'active',
-                },
             },
           }
         })

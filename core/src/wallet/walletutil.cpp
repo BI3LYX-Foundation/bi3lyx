@@ -66,6 +66,11 @@ WalletDescriptor GenerateWalletDescriptor(const CExtPubKey& master_key, const Ou
         desc_prefix = "tr(" + xpub + "/86h";
         break;
     }
+    case OutputType::BI3QS: {
+        // BI3-QS (doc/bi3-qs.md): purpose 24377' ("BI3QS" on a phone keypad), not a registered BIP.
+        desc_prefix = "bi3qs(" + xpub + "/24377h";
+        break;
+    }
     case OutputType::UNKNOWN: {
         // We should never have a DescriptorScriptPubKeyMan for an UNKNOWN OutputType,
         // so if we get to this point something is wrong

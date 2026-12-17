@@ -5,6 +5,7 @@
 #include <script/descriptor.h>
 
 #include <addresstype.h>
+#include <bi3qs_keys.h>
 #include <attributes.h>
 #include <consensus/consensus.h>
 #include <crypto/hex_base.h>
@@ -15,6 +16,7 @@
 #include <musig.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
+#include <script/bi3qs.h>
 #include <script/interpreter.h>
 #include <script/keyorigin.h>
 #include <script/miniscript.h>
@@ -883,6 +885,10 @@ protected:
      */
     virtual std::vector<CScript> MakeScripts(const std::vector<CPubKey>& pubkeys, std::span<const CScript> scripts, FlatSigningProvider& out) const = 0;
 
+    /** Hook for descriptors that need more than public keys to build their scripts (BI3-QS).
+     *  Called after the key expressions are expanded, before MakeScripts. */
+    virtual bool ExpandExtra(int pos, const SigningProvider& arg, const DescriptorCache* read_cache, DescriptorCache* write_cache, const std::vector<CPubKey>& pubkeys, FlatSigningProvider& out) const { return true; }
+
 public:
     DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args() {}
     DescriptorImpl(std::vector<std::unique_ptr<PubkeyProvider>> pubkeys, std::unique_ptr<DescriptorImpl> script, const std::string& name) : m_pubkey_args(std::move(pubkeys)), m_name(name), m_subdescriptor_args(Vector(std::move(script))) {}
@@ -1043,6 +1049,7 @@ public:
             assert(outscripts.size() == 1);
             subscripts.emplace_back(std::move(outscripts[0]));
         }
+        if (!ExpandExtra(pos, arg, read_cache, write_cache, pubkeys, subprovider)) return false;
         out.Merge(std::move(subprovider));
 
         output_scripts = MakeScripts(pubkeys, std::span{subscripts}, out);
@@ -1316,6 +1323,74 @@ public:
     std::unique_ptr<DescriptorImpl> Clone() const override
     {
         return std::make_unique<WPKHDescriptor>(m_pubkey_args.at(0)->Clone());
+    }
+};
+
+/** A parsed bi3qs(P) descriptor (doc/bi3-qs.md, "Wallet"): a BI3-QS witness v2 output whose secret S
+ *  is the private key of P. Both BI3-QS key pairs are derived from S, so producing the address needs
+ *  the private key once; the public result is then kept in the DescriptorCache. */
+class BI3QSDescriptor final : public DescriptorImpl
+{
+    static constexpr size_t CACHE_DATA_SIZE{bi3qs::ECDSA_PUBKEY_SIZE + bi3qs::MLDSA_PUBKEY_SIZE};
+
+protected:
+    bool ExpandExtra(int pos, const SigningProvider& arg, const DescriptorCache* read_cache, DescriptorCache* write_cache, const std::vector<CPubKey>& pubkeys, FlatSigningProvider& out) const override
+    {
+        const CKeyID secret_keyid{pubkeys.at(0).GetID()};
+        std::vector<unsigned char> data;
+        if (!read_cache || !read_cache->GetCachedBI3QSPub(secret_keyid, data)) {
+            FlatSigningProvider priv;
+            m_pubkey_args.at(0)->GetPrivKey(pos, arg, priv);
+            CKey secret;
+            if (!priv.GetKey(secret_keyid, secret)) return false;
+            BI3QSKeys keys;
+            if (!DeriveBI3QSKeys(std::span<const unsigned char>{UCharCast(secret.data()), secret.size()}, keys)) return false;
+            data.assign(keys.ecdsa_pubkey.begin(), keys.ecdsa_pubkey.end());
+            data.insert(data.end(), keys.mldsa_pubkey.begin(), keys.mldsa_pubkey.end());
+        }
+        if (data.size() != CACHE_DATA_SIZE) return false;
+        BI3QSPubInfo info;
+        info.secret_keyid = secret_keyid;
+        info.ecdsa_pubkey.Set(data.begin(), data.begin() + bi3qs::ECDSA_PUBKEY_SIZE);
+        if (!info.ecdsa_pubkey.IsFullyValid()) return false;
+        info.mldsa_pubkey.assign(data.begin() + bi3qs::ECDSA_PUBKEY_SIZE, data.end());
+        if (write_cache) write_cache->CacheBI3QSPub(secret_keyid, data);
+        out.bi3qs_infos[bi3qs::ComputeCommitment(info.ecdsa_pubkey, info.mldsa_pubkey)] = std::move(info);
+        return true;
+    }
+
+    std::vector<CScript> MakeScripts(const std::vector<CPubKey>& keys, std::span<const CScript>, FlatSigningProvider& out) const override
+    {
+        const CKeyID secret_keyid{keys.at(0).GetID()};
+        for (const auto& [program, info] : out.bi3qs_infos) {
+            if (info.secret_keyid == secret_keyid) {
+                return Vector(CScript() << OP_2 << std::vector<unsigned char>(program.begin(), program.end()));
+            }
+        }
+        return {}; // unreachable: ExpandExtra succeeded
+    }
+
+public:
+    BI3QSDescriptor(std::unique_ptr<PubkeyProvider> prov) : DescriptorImpl(Vector(std::move(prov)), "bi3qs") {}
+    std::optional<OutputType> GetOutputType() const override { return OutputType::BI3QS; }
+    bool IsSingleType() const final { return true; }
+
+    std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 32; }
+
+    std::optional<int64_t> MaxSatSize(bool) const override {
+        // [ecdsa_sig64, mldsa_sig2420, ecdsa_pk33, mldsa_pk1312] with their CompactSize prefixes
+        return (1 + 64) + (3 + 2420) + (1 + 33) + (3 + 1312);
+    }
+
+    std::optional<int64_t> MaxSatisfactionWeight(bool use_max_sig) const override {
+        return MaxSatSize(use_max_sig);
+    }
+
+    std::optional<int64_t> MaxSatisfactionElems() const override { return 4; }
+
+    std::unique_ptr<DescriptorImpl> Clone() const override
+    {
+        return std::make_unique<BI3QSDescriptor>(m_pubkey_args.at(0)->Clone());
     }
 };
 
@@ -2522,6 +2597,20 @@ std::vector<std::unique_ptr<DescriptorImpl>> ParseScript(uint32_t& key_exp_index
         error = "Can only have wpkh() at top level or inside sh()";
         return {};
     }
+    if (ctx == ParseScriptContext::TOP && Func("bi3qs", expr)) {
+        auto pubkeys = ParsePubkey(key_exp_index, expr, ParseScriptContext::P2WPKH, out, error);
+        if (pubkeys.empty()) {
+            error = strprintf("bi3qs(): %s", error);
+            return {};
+        }
+        for (auto& pubkey : pubkeys) {
+            ret.emplace_back(std::make_unique<BI3QSDescriptor>(std::move(pubkey)));
+        }
+        return ret;
+    } else if (Func("bi3qs", expr)) {
+        error = "Can only have bi3qs() at top level";
+        return {};
+    }
     if (ctx == ParseScriptContext::TOP && Func("sh", expr)) {
         auto descs = ParseScript(key_exp_index, expr, ParseScriptContext::P2SH, out, error);
         if (descs.empty() || expr.size()) return {};
@@ -2883,6 +2972,15 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
             if (sub) return std::make_unique<WSHDescriptor>(std::move(sub));
         }
     }
+    if (txntype == TxoutType::WITNESS_UNKNOWN && ctx == ParseScriptContext::TOP && bi3qs::IsBI3QSScript(script)) {
+        BI3QSPubInfo info;
+        CPubKey pubkey;
+        if (provider.GetBI3QSInfo(uint256{std::span{data[1]}}, info) && provider.GetPubKey(info.secret_keyid, pubkey)) {
+            if (auto pubkey_provider = InferPubkey(pubkey, ParseScriptContext::P2WPKH, provider)) {
+                return std::make_unique<BI3QSDescriptor>(std::move(pubkey_provider));
+            }
+        }
+    }
     if (txntype == TxoutType::WITNESS_V1_TAPROOT && ctx == ParseScriptContext::TOP) {
         // Extract x-only pubkey from output.
         XOnlyPubKey pubkey;
@@ -3072,9 +3170,33 @@ bool DescriptorCache::GetCachedLastHardenedExtPubKey(uint32_t key_exp_pos, CExtP
     return true;
 }
 
+void DescriptorCache::CacheBI3QSPub(const CKeyID& secret_keyid, const std::vector<unsigned char>& data)
+{
+    m_bi3qs_pubs[secret_keyid] = data;
+}
+
+bool DescriptorCache::GetCachedBI3QSPub(const CKeyID& secret_keyid, std::vector<unsigned char>& data) const
+{
+    const auto it = m_bi3qs_pubs.find(secret_keyid);
+    if (it == m_bi3qs_pubs.end()) return false;
+    data = it->second;
+    return true;
+}
+
 DescriptorCache DescriptorCache::MergeAndDiff(const DescriptorCache& other)
 {
     DescriptorCache diff;
+    for (const auto& [keyid, data] : other.GetCachedBI3QSPubs()) {
+        std::vector<unsigned char> have;
+        if (GetCachedBI3QSPub(keyid, have)) {
+            if (have != data) {
+                throw std::runtime_error(std::string(__func__) + ": New cached BI3-QS data does not match already cached data");
+            }
+            continue;
+        }
+        CacheBI3QSPub(keyid, data);
+        diff.CacheBI3QSPub(keyid, data);
+    }
     for (const auto& parent_xpub_pair : other.GetCachedParentExtPubKeys()) {
         CExtPubKey xpub;
         if (GetCachedParentExtPubKey(parent_xpub_pair.first, xpub)) {

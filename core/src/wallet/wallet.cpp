@@ -1796,7 +1796,7 @@ bool CWallet::CanGetAddresses(bool internal) const
 {
     LOCK(cs_wallet);
     if (m_spk_managers.empty()) return false;
-    for (OutputType t : OUTPUT_TYPES) {
+    for (OutputType t : WALLET_OUTPUT_TYPES) {
         auto spk_man = GetScriptPubKeyMan(t, internal);
         if (spk_man && spk_man->CanGetAddresses(internal)) {
             return true;
@@ -2347,9 +2347,12 @@ OutputType CWallet::TransactionChangeType(const std::optional<OutputType>& chang
     bool any_wpkh{false};
     bool any_sh{false};
     bool any_pkh{false};
+    bool any_bi3qs{false};
 
     for (const auto& recipient : vecSend) {
-        if (std::get_if<WitnessV1Taproot>(&recipient.dest)) {
+        if (OutputTypeFromDestination(recipient.dest) == OutputType::BI3QS) {
+            any_bi3qs = true;
+        } else if (std::get_if<WitnessV1Taproot>(&recipient.dest)) {
             any_tr = true;
         } else if (std::get_if<WitnessV0KeyHash>(&recipient.dest)) {
             any_wpkh = true;
@@ -2360,6 +2363,10 @@ OutputType CWallet::TransactionChangeType(const std::optional<OutputType>& chang
         }
     }
 
+    // BI3-QS: change of a payment to a post-quantum address stays post-quantum.
+    if (any_bi3qs && GetScriptPubKeyMan(OutputType::BI3QS, /*internal=*/true)) {
+        return OutputType::BI3QS;
+    }
     const bool has_bech32m_spkman(GetScriptPubKeyMan(OutputType::BECH32M, /*internal=*/true));
     if (has_bech32m_spkman && any_tr) {
         // Currently tr is the only type supported by the BECH32M spkman
@@ -3619,7 +3626,7 @@ std::set<ScriptPubKeyMan*> CWallet::GetActiveScriptPubKeyMans() const
 {
     std::set<ScriptPubKeyMan*> spk_mans;
     for (bool internal : {false, true}) {
-        for (OutputType t : OUTPUT_TYPES) {
+        for (OutputType t : WALLET_OUTPUT_TYPES) {
             auto spk_man = GetScriptPubKeyMan(t, internal);
             if (spk_man) {
                 spk_mans.insert(spk_man);

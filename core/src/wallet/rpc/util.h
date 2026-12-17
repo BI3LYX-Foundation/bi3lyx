@@ -20,7 +20,11 @@ class JSONRPCRequest;
 class UniValue;
 struct bilingual_str;
 
+enum class OutputType;
+
 namespace wallet {
+/** Throw if `type` cannot be used on this network (BI3-QS before it is deployed). */
+void EnsureOutputTypeDeployed(OutputType type);
 enum class DatabaseStatus;
 struct WalletContext;
 

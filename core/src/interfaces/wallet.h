@@ -269,6 +269,10 @@ public:
     // Return whether the wallet contains a Taproot scriptPubKeyMan
     virtual bool taprootEnabled() = 0;
 
+    // BI3-QS (doc/bi3-qs.md): whether this network deploys it, and whether the wallet has its descriptor
+    virtual bool bi3qsDeployed() = 0;
+    virtual bool bi3qsEnabled() = 0;
+
     // Return whether wallet uses an external signer.
     virtual bool hasExternalSigner() = 0;
 

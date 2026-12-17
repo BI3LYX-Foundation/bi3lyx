@@ -6,6 +6,7 @@
 #include <outputtype.h>
 
 #include <pubkey.h>
+#include <script/bi3qs.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -19,6 +20,7 @@ static const std::string OUTPUT_TYPE_STRING_P2SH_SEGWIT = "p2sh-segwit";
 static const std::string OUTPUT_TYPE_STRING_BECH32 = "bech32";
 static const std::string OUTPUT_TYPE_STRING_BECH32M = "bech32m";
 static const std::string OUTPUT_TYPE_STRING_UNKNOWN = "unknown";
+static const std::string OUTPUT_TYPE_STRING_BI3QS = "bi3qs";
 
 std::optional<OutputType> ParseOutputType(std::string_view type)
 {
@@ -30,6 +32,8 @@ std::optional<OutputType> ParseOutputType(std::string_view type)
         return OutputType::BECH32;
     } else if (type == OUTPUT_TYPE_STRING_BECH32M) {
         return OutputType::BECH32M;
+    } else if (type == OUTPUT_TYPE_STRING_BI3QS) {
+        return OutputType::BI3QS;
     }
     return std::nullopt;
 }
@@ -42,13 +46,14 @@ const std::string& FormatOutputType(OutputType type)
     case OutputType::BECH32: return OUTPUT_TYPE_STRING_BECH32;
     case OutputType::BECH32M: return OUTPUT_TYPE_STRING_BECH32M;
     case OutputType::UNKNOWN: return OUTPUT_TYPE_STRING_UNKNOWN;
+    case OutputType::BI3QS: return OUTPUT_TYPE_STRING_BI3QS;
     } // no default case, so the compiler can warn about missing cases
     assert(false);
 }
 
 std::string FormatAllOutputTypes()
 {
-    return util::Join(OUTPUT_TYPES, ", ", [](const auto& i) { return "\"" + FormatOutputType(i) + "\""; });
+    return util::Join(OUTPUT_TYPES, ", ", [](const auto& i) { return "\"" + FormatOutputType(i) + "\""; }) + ", \"" + OUTPUT_TYPE_STRING_BI3QS + "\"";
 }
 
 CTxDestination AddAndGetDestinationForScript(FlatSigningProvider& keystore, const CScript& script, OutputType type)
@@ -72,7 +77,8 @@ CTxDestination AddAndGetDestinationForScript(FlatSigningProvider& keystore, cons
         }
     }
     case OutputType::BECH32M:
-    case OutputType::UNKNOWN: {} // This function should not be used for BECH32M or UNKNOWN, so let it assert
+    case OutputType::BI3QS:
+    case OutputType::UNKNOWN: {} // This function should not be used for BECH32M, BI3QS or UNKNOWN, so let it assert
     } // no default case, so the compiler can warn about missing cases
     assert(false);
 }
@@ -85,6 +91,10 @@ std::optional<OutputType> OutputTypeFromDestination(const CTxDestination& dest) 
     if (std::holds_alternative<WitnessV0KeyHash>(dest) ||
         std::holds_alternative<WitnessV0ScriptHash>(dest)) {
         return OutputType::BECH32;
+    }
+    if (const auto* w = std::get_if<WitnessUnknown>(&dest);
+        w && w->GetWitnessVersion() == bi3qs::WITNESS_VERSION && w->GetWitnessProgram().size() == bi3qs::PROGRAM_SIZE) {
+        return OutputType::BI3QS;
     }
     if (std::holds_alternative<WitnessV1Taproot>(dest) ||
         std::holds_alternative<WitnessUnknown>(dest)) {

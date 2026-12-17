@@ -13,10 +13,6 @@ const std::array<VBDeploymentInfo,Consensus::MAX_VERSION_BITS_DEPLOYMENTS> Versi
         .name = "testdummy",
         .gbt_optional_rule = true,
     },
-    VBDeploymentInfo{
-        .name = "bi3qs",
-        .gbt_optional_rule = true,
-    },
 };
 
 std::string DeploymentName(Consensus::BuriedDeployment dep)
@@ -33,6 +29,8 @@ std::string DeploymentName(Consensus::BuriedDeployment dep)
         return "csv";
     case Consensus::DEPLOYMENT_SEGWIT:
         return "segwit";
+    case Consensus::DEPLOYMENT_BI3QS:
+        return "bi3qs";
     } // no default case, so the compiler can warn about missing cases
     return "";
 }
@@ -49,6 +47,8 @@ std::optional<Consensus::BuriedDeployment> GetBuriedDeployment(const std::string
         return Consensus::BuriedDeployment::DEPLOYMENT_CLTV;
     } else if (name == "csv") {
         return Consensus::BuriedDeployment::DEPLOYMENT_CSV;
+    } else if (name == "bi3qs") {
+        return Consensus::BuriedDeployment::DEPLOYMENT_BI3QS;
     }
     return std::nullopt;
 }

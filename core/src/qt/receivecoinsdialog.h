@@ -50,6 +50,8 @@ public Q_SLOTS:
     void accept() override;
 
 private:
+    /** BI3-QS: add the post-quantum descriptors to the wallet after asking the user. */
+    bool enableBI3QS();
     Ui::ReceiveCoinsDialog *ui;
     WalletModel* model{nullptr};
     QMenu *contextMenu;

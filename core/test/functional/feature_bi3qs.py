@@ -5,7 +5,8 @@
 """BI3-QS: hybrid ECDSA + ML-DSA-44 witness v2 outputs (doc/bi3-qs.md).
 
 node0: BI3-QS active (regtest default).
-node1: BI3-QS never active (-vbparams=bi3qs:-2:0), simulating today's mainnet.
+node1: BI3-QS activation height not reached (-testactivationheight=bi3qs@100000), simulating
+       mainnet before block 990.
 The two nodes are deliberately NOT connected: they follow different rules.
 """
 from decimal import Decimal
@@ -18,14 +19,13 @@ from test_framework.util import (
     assert_raises_rpc_error,
 )
 
-NEVER_ACTIVE = -2
 
 
 class BI3QSTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 2
         self.setup_clean_chain = True
-        self.extra_args = [["-txindex"], [f"-vbparams=bi3qs:{NEVER_ACTIVE}:0"]]
+        self.extra_args = [["-txindex"], ["-testactivationheight=bi3qs@100000"]]
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
@@ -73,8 +73,8 @@ class BI3QSTest(BitcoinTestFramework):
 
         self.log.info("Deployment status")
         assert_equal(node.getdeploymentinfo()["deployments"]["bi3qs"]["active"], True)
-        # A NEVER_ACTIVE deployment (today's mainnet) is not even listed.
-        assert "bi3qs" not in legacy.getdeploymentinfo()["deployments"]
+        # Before its activation height (mainnet before block 990) it is listed but inactive.
+        assert_equal(legacy.getdeploymentinfo()["deployments"]["bi3qs"], {"type": "buried", "active": False, "height": 100000})
 
         self.log.info("Key generation is deterministic and yields a witness v2 bech32m address")
         k1 = node.bi3qs_keygen()
@@ -170,8 +170,12 @@ class BI3QSTest(BitcoinTestFramework):
         assert_raises_rpc_error(-1, "BI3-QS is not active", legacy.bi3qs_keygen)
         v2_address = node.bi3qs_keygen()["address"]
         raw = legacy.createrawtransaction([], [{v2_address: 1}])
-        funded = legacy.fundrawtransaction(raw)["hex"]
-        signed = legacy.signrawtransactionwithwallet(funded)["hex"]
+        # the wallet refuses to build it...
+        assert_raises_rpc_error(-4, "not active yet on this network", legacy.fundrawtransaction, raw)
+        # ...and the mempool refuses one built by hand
+        utxo = legacy.listunspent()[0]
+        raw = legacy.createrawtransaction([{"txid": utxo["txid"], "vout": utxo["vout"]}], [{v2_address: utxo["amount"] - Decimal("0.001")}])
+        signed = legacy.signrawtransactionwithwallet(raw)["hex"]
         res = legacy.testmempoolaccept([signed])[0]
         assert_equal((res["allowed"], res["reject-reason"]), (False, "bi3qs-not-active"))
         # Legacy behaviour on node1 is unchanged.

@@ -86,6 +86,9 @@ void CChainParams::ApplyDeploymentOptions(const DeploymentOptions& opts)
         case Consensus::BuriedDeployment::DEPLOYMENT_SEGWIT:
             consensus.SegwitHeight = int{height};
             break;
+        case Consensus::BuriedDeployment::DEPLOYMENT_BI3QS:
+            consensus.BI3QSHeight = int{height};
+            break;
         case Consensus::BuriedDeployment::DEPLOYMENT_HEIGHTINCB:
             consensus.BIP34Height = int{height};
             break;
@@ -124,6 +127,9 @@ public:
         consensus.BIP66Height = 1;
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
+        // BI3-QS hybrid post-quantum outputs (doc/bi3-qs.md). The chain had no witness v2+ output
+        // when this height was chosen (tip 978), so enforcement from 990 cannot invalidate history.
+        consensus.BI3QSHeight = 990;
         consensus.MinBIP9WarningHeight = 0;
         consensus.powLimit = uint256{"00000004d37a0000000000000000000000000000000000000000000000000000"};
         // Retained for legacy retarget/interval helpers; Mainnet PoW retargeting uses ASERT below.
@@ -144,14 +150,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
 
-        // BI3-QS: not deployed on this network yet. Activation parameters will be decided separately.
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].bit = 3;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].min_activation_height = 0;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].threshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].period = 2016;
-
         ApplyDeploymentOptions(opts.dep_opts);
         consensus.BIP34Height = 1;
         consensus.BIP34Hash = uint256{};
@@ -159,6 +157,7 @@ public:
         consensus.BIP66Height = 1;
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
+        consensus.BI3QSHeight = 990; // fixed: not overridable on mainnet
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
@@ -240,13 +239,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1512; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
 
-        // BI3-QS: not deployed on this network yet. Activation parameters will be decided separately.
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].bit = 3;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].min_activation_height = 0;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].threshold = 1512;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].period = 2016;
 
         ApplyDeploymentOptions(opts.dep_opts);
 
@@ -323,13 +315,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1512; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
 
-        // BI3-QS: not deployed on this network yet. Activation parameters will be decided separately.
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].bit = 3;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].min_activation_height = 0;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].threshold = 1512;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].period = 2016;
 
         ApplyDeploymentOptions(opts.dep_opts);
 
@@ -482,13 +467,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
 
-        // BI3-QS: not deployed on this network yet. Activation parameters will be decided separately.
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].bit = 3;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].min_activation_height = 0;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].threshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].period = 2016;
 
         ApplyDeploymentOptions(options.dep_opts);
 
@@ -565,6 +543,7 @@ public:
         consensus.BIP66Height = 1;  // Always active unless overridden
         consensus.CSVHeight = 1;    // Always active unless overridden
         consensus.SegwitHeight = 0; // Always active unless overridden
+        consensus.BI3QSHeight = 0; // Always active unless overridden (-testactivationheight=bi3qs@N)
         consensus.MinBIP9WarningHeight = 0;
         consensus.powLimit = uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
         consensus.nPowTargetTimespan = 24 * 60 * 60; // one day
@@ -579,14 +558,6 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 108; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 144; // Faster than normal for regtest (144 instead of 2016)
-
-        // BI3-QS: always active on regtest (override with -vbparams=bi3qs:...)
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].bit = 3;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].min_activation_height = 0;
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].threshold = 108; // 75%
-        consensus.vDeployments[Consensus::DEPLOYMENT_BI3QS].period = 144;
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};

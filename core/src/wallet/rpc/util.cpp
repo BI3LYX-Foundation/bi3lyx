@@ -4,6 +4,7 @@
 
 #include <wallet/rpc/util.h>
 
+#include <chainparams.h>
 #include <common/url.h>
 #include <rpc/util.h>
 #include <util/any.h>
@@ -11,11 +12,19 @@
 #include <wallet/context.h>
 #include <wallet/wallet.h>
 
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <univalue.h>
 
 namespace wallet {
+void EnsureOutputTypeDeployed(OutputType type)
+{
+    if (type == OutputType::BI3QS && Params().GetConsensus().BI3QSHeight == std::numeric_limits<int>::max()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "BI3-QS post-quantum addresses are not deployed on this network");
+    }
+}
+
 static const std::string WALLET_ENDPOINT_BASE = "/wallet/";
 const std::string HELP_REQUIRING_PASSPHRASE{"\nRequires wallet passphrase to be set with walletpassphrase call if wallet is encrypted.\n"};
 

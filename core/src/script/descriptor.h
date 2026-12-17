@@ -34,6 +34,9 @@ private:
     ExtPubKeyMap m_parent_xpubs;
     /** Map key expression index -> last hardened xpub */
     ExtPubKeyMap m_last_hardened_xpubs;
+    /** BI3-QS public data (33-byte ECDSA pubkey || 1312-byte ML-DSA pubkey), keyed by the id of the
+     *  key whose private key is the output secret. It cannot be derived from public keys alone. */
+    std::map<CKeyID, std::vector<unsigned char>> m_bi3qs_pubs;
 
 public:
     /** Cache a parent xpub
@@ -81,6 +84,10 @@ public:
     std::unordered_map<uint32_t, ExtPubKeyMap> GetCachedDerivedExtPubKeys() const;
     /** Retrieve all cached last hardened xpubs */
     ExtPubKeyMap GetCachedLastHardenedExtPubKeys() const;
+
+    void CacheBI3QSPub(const CKeyID& secret_keyid, const std::vector<unsigned char>& data);
+    bool GetCachedBI3QSPub(const CKeyID& secret_keyid, std::vector<unsigned char>& data) const;
+    const std::map<CKeyID, std::vector<unsigned char>>& GetCachedBI3QSPubs() const { return m_bi3qs_pubs; }
 
     /** Combine another DescriptorCache into this one.
      * Returns a cache containing the items from the other cache unknown to current cache

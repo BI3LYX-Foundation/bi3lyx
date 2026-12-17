@@ -58,6 +58,7 @@ const std::string VERSION{"version"};
 const std::string WALLETDESCRIPTOR{"walletdescriptor"};
 const std::string WALLETDESCRIPTORCACHE{"walletdescriptorcache"};
 const std::string WALLETDESCRIPTORLHCACHE{"walletdescriptorlhcache"};
+const std::string WALLETDESCRIPTORBI3QSCACHE{"walletdescriptorbi3qscache"};
 const std::string WALLETDESCRIPTORCKEY{"walletdescriptorckey"};
 const std::string WALLETDESCRIPTORKEY{"walletdescriptorkey"};
 const std::string WATCHMETA{"watchmeta"};
@@ -284,6 +285,11 @@ bool WalletBatch::WriteDescriptorCacheItems(const uint256& desc_id, const Descri
     }
     for (const auto& lh_xpub_pair : cache.GetCachedLastHardenedExtPubKeys()) {
         if (!WriteDescriptorLastHardenedCache(lh_xpub_pair.second, desc_id, lh_xpub_pair.first)) {
+            return false;
+        }
+    }
+    for (const auto& [keyid, data] : cache.GetCachedBI3QSPubs()) {
+        if (!WriteIC(std::make_pair(std::make_pair(DBKeys::WALLETDESCRIPTORBI3QSCACHE, desc_id), keyid), data)) {
             return false;
         }
     }
@@ -836,6 +842,22 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
             return DBErrors::LOAD_OK;
         });
         result = std::max(result, lh_cache_res.m_result);
+
+        // BI3-QS public data for this descriptor (doc/bi3-qs.md)
+        prefix = PrefixStream(DBKeys::WALLETDESCRIPTORBI3QSCACHE, id);
+        LoadResult bi3qs_cache_res = LoadRecords(pwallet, batch, DBKeys::WALLETDESCRIPTORBI3QSCACHE, prefix,
+            [&id, &cache] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) {
+            uint256 desc_id;
+            CKeyID keyid;
+            key >> desc_id;
+            assert(desc_id == id);
+            key >> keyid;
+            std::vector<unsigned char> data;
+            value >> data;
+            cache.CacheBI3QSPub(keyid, data);
+            return DBErrors::LOAD_OK;
+        });
+        result = std::max(result, bi3qs_cache_res.m_result);
 
         // Set the cache to the WalletDescriptor
         desc->cache = cache;

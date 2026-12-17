@@ -3,13 +3,17 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <addresstype.h>
+#include <bi3qs_keys.h>
 #include <crypto/mldsa44.h>
 #include <crypto/sha256.h>
 #include <key.h>
+#include <key_io.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
 #include <pubkey.h>
 #include <script/bi3qs.h>
+#include <script/descriptor.h>
+#include <script/signingprovider.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/script_error.h>
@@ -321,6 +325,74 @@ BOOST_AUTO_TEST_CASE(bi3qs_p2sh_wrapped_is_not_bi3qs)
     s.mtx.vin[0].scriptSig = CScript() << std::vector<unsigned char>(redeem.begin(), redeem.end());
     s.mtx.vin[0].scriptWitness.stack = {{0x01}};
     BOOST_CHECK_EQUAL(s.Verify(), SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+}
+
+BOOST_AUTO_TEST_CASE(bi3qs_descriptor)
+{
+    // BIP32 test vector 1 seed, encoded with this chain's version bytes
+    CExtKey master;
+    const auto seed{ParseHex("000102030405060708090a0b0c0d0e0f")};
+    master.SetSeed(std::as_bytes(std::span{seed}));
+    const std::string xprv{EncodeExtKey(master)};
+    FlatSigningProvider keys;
+    std::string error;
+    auto descs = Parse("bi3qs(" + xprv + "/24377h/1h/0h/0/*)", keys, error, /*require_checksum=*/false);
+    BOOST_REQUIRE_MESSAGE(descs.size() == 1, error);
+    const auto& desc = descs[0];
+    BOOST_CHECK(desc->IsRange());
+    BOOST_CHECK(desc->IsSolvable());
+    BOOST_CHECK(desc->GetOutputType() == OutputType::BI3QS);
+    BOOST_CHECK_EQUAL(*desc->MaxSatisfactionWeight(true), 3837);
+    BOOST_CHECK_EQUAL(*desc->MaxSatisfactionElems(), 4);
+
+    // Expansion needs the private key; it fills the cache with the public result.
+    std::vector<CScript> scripts;
+    FlatSigningProvider out;
+    DescriptorCache cache;
+    BOOST_REQUIRE(desc->Expand(7, keys, scripts, out, &cache));
+    BOOST_REQUIRE_EQUAL(scripts.size(), 1U);
+    BOOST_CHECK(bi3qs::IsBI3QSScript(scripts[0]));
+    BOOST_REQUIRE_EQUAL(out.bi3qs_infos.size(), 1U);
+    BOOST_CHECK_EQUAL(cache.GetCachedBI3QSPubs().size(), 1U);
+
+    // The derived keys match DeriveBI3QSKeys on the BIP32 private key at that index.
+    FlatSigningProvider priv;
+    desc->ExpandPrivate(7, keys, priv);
+    const BI3QSPubInfo& info{out.bi3qs_infos.begin()->second};
+    CKey secret;
+    BOOST_REQUIRE(priv.GetKey(info.secret_keyid, secret));
+    BI3QSKeys derived;
+    BOOST_REQUIRE(DeriveBI3QSKeys(std::span<const unsigned char>{UCharCast(secret.data()), secret.size()}, derived));
+    BOOST_CHECK(derived.ScriptPubKey() == scripts[0]);
+    BOOST_CHECK(derived.ecdsa_pubkey == info.ecdsa_pubkey);
+
+    // From the cache alone (no private keys) the same script comes back.
+    std::vector<CScript> cached_scripts;
+    FlatSigningProvider cached_out;
+    BOOST_REQUIRE(desc->ExpandFromCache(7, cache, cached_scripts, cached_out));
+    BOOST_CHECK(cached_scripts == scripts);
+    BOOST_CHECK(cached_out.bi3qs_infos.begin()->first == out.bi3qs_infos.begin()->first);
+
+    // Without the private key and without cache, there is no address (cannot be derived from an xpub).
+    std::string pub_str;
+    BOOST_REQUIRE(desc->ToNormalizedString(keys, pub_str, &cache));
+    auto pub_descs = Parse(pub_str, keys, error);
+    BOOST_REQUIRE(!pub_descs.empty());
+    FlatSigningProvider empty;
+    std::vector<CScript> none;
+    FlatSigningProvider none_out;
+    BOOST_CHECK(!pub_descs[0]->Expand(8, empty, none, none_out));
+
+    // Different indexes give different addresses; the string form round-trips.
+    std::vector<CScript> scripts8;
+    FlatSigningProvider out8;
+    BOOST_REQUIRE(desc->Expand(8, keys, scripts8, out8));
+    BOOST_CHECK(scripts8 != scripts);
+    BOOST_CHECK(desc->ToString().starts_with("bi3qs("));
+
+    // Only at top level.
+    BOOST_CHECK(Parse("sh(bi3qs(" + xprv + "))", keys, error, false).empty());
+    BOOST_CHECK(Parse("wsh(bi3qs(" + xprv + "))", keys, error, false).empty());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
