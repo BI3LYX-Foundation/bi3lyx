@@ -38,6 +38,11 @@ unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nF
 std::optional<uint32_t> CalculateASERTWorkRequired(uint64_t height, uint32_t time,
                                                    uint32_t anchor_bits, uint32_t anchor_parent_time,
                                                    const Consensus::Params& params);
+/** ASERT with an explicit anchor height and half-life, used for the Mainnet re-anchor. */
+std::optional<uint32_t> CalculateASERTWorkRequired(uint64_t height, uint32_t time,
+                                                    uint32_t anchor_bits, uint32_t anchor_parent_time,
+                                                    uint64_t anchor_height, int64_t half_life,
+                                                    const Consensus::Params& params);
 
 /** Check whether a block hash satisfies the proof-of-work requirement specified by nBits */
 bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params&);

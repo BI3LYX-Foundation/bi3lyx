@@ -73,6 +73,19 @@ void HeadersSyncState::InitializeASERTAnchorState(ASERTAnchorState& state) const
         const CBlockIndex* anchor{m_chain_start.GetAncestor(anchor_height)};
         if (anchor) state.bits = anchor->nBits;
     }
+
+    const uint64_t reanchor_height_param{m_consensus_params.nASERTReanchorHeight};
+    if (reanchor_height_param <= m_consensus_params.nASERTAnchorHeight ||
+        reanchor_height_param > static_cast<uint64_t>(std::numeric_limits<int>::max())) return;
+    const int reanchor_height{static_cast<int>(reanchor_height_param)};
+    if (m_chain_start.nHeight >= reanchor_height - 1) {
+        const CBlockIndex* reanchor_parent{m_chain_start.GetAncestor(reanchor_height - 1)};
+        if (reanchor_parent) state.reanchor_parent_time = reanchor_parent->nTime;
+    }
+    if (m_chain_start.nHeight >= reanchor_height) {
+        const CBlockIndex* reanchor{m_chain_start.GetAncestor(reanchor_height)};
+        if (reanchor) state.reanchor_bits = reanchor->nBits;
+    }
 }
 
 bool HeadersSyncState::ValidateDifficultyTransition(const CBlockHeader& header, const int64_t height,
@@ -92,6 +105,16 @@ bool HeadersSyncState::ValidateDifficultyTransition(const CBlockHeader& header, 
         expected_bits = pow_limit_bits;
     } else if (height == anchor_height) {
         expected_bits = previous_bits;
+    } else if (m_consensus_params.nASERTReanchorHeight > m_consensus_params.nASERTAnchorHeight &&
+               static_cast<uint64_t>(height) > m_consensus_params.nASERTReanchorHeight) {
+        if (!state.reanchor_bits || !state.reanchor_parent_time) return false;
+        const auto required{CalculateASERTWorkRequired(static_cast<uint64_t>(height), header.nTime,
+                                                       *state.reanchor_bits, *state.reanchor_parent_time,
+                                                       m_consensus_params.nASERTReanchorHeight,
+                                                       m_consensus_params.nASERTReanchorHalfLife,
+                                                       m_consensus_params)};
+        if (!required) return false;
+        expected_bits = *required;
     } else {
         if (!state.bits || !state.parent_time) return false;
         const auto required{CalculateASERTWorkRequired(static_cast<uint64_t>(height), header.nTime, *state.bits,
@@ -111,6 +134,12 @@ void HeadersSyncState::UpdateASERTAnchorState(const CBlockHeader& header, const 
     const int64_t anchor_height{static_cast<int64_t>(m_consensus_params.nASERTAnchorHeight)};
     if (height == anchor_height - 1) state.parent_time = header.nTime;
     if (height == anchor_height) state.bits = header.nBits;
+    const uint64_t reanchor_height{m_consensus_params.nASERTReanchorHeight};
+    if (reanchor_height > m_consensus_params.nASERTAnchorHeight &&
+        reanchor_height <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+        if (height == static_cast<int64_t>(reanchor_height) - 1) state.reanchor_parent_time = header.nTime;
+        if (height == static_cast<int64_t>(reanchor_height)) state.reanchor_bits = header.nBits;
+    }
 }
 
 /** Free any memory in use, and mark this object as no longer usable. This is

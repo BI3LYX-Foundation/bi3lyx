@@ -29,7 +29,8 @@ The examined source defines these implementation facts:
 | Initial block subsidy | 50 BI3 | 50 BI3 in the inherited parameter model | 50 BI3 |
 | Subsidy halving interval | 210,000 blocks | 210,000 blocks | 150 blocks |
 | Coinbase maturity | 100 blocks | 100 blocks | 100 blocks |
-| ASERT anchor height | 21 | Not the Mainnet ASERT policy | No Mainnet ASERT policy |
+| ASERT anchor height | 21 (half-life 2 days) | Not the Mainnet ASERT policy | No Mainnet ASERT policy |
+| ASERT re-anchor | Above block 1440, half-life 12 hours (see `asert-reanchor.md`) | None | None |
 
 Coinbase maturity means a coinbase output becomes spendable after 100
 confirmations. Interfaces must distinguish immature, untrusted/pending, and

@@ -197,6 +197,9 @@ private:
     struct ASERTAnchorState {
         std::optional<uint32_t> bits;
         std::optional<uint32_t> parent_time;
+        /** Same values for the optional ASERT re-anchor (Consensus::Params::nASERTReanchorHeight). */
+        std::optional<uint32_t> reanchor_bits;
+        std::optional<uint32_t> reanchor_parent_time;
     };
 
     /** Clear out all download state that might be in progress (freeing any used

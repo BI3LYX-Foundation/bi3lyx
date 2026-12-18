@@ -501,4 +501,127 @@ BOOST_AUTO_TEST_CASE(ChainParams_SIGNET_sanity)
     sanity_check_chainparams(*m_node.args, ChainType::SIGNET);
 }
 
+BOOST_AUTO_TEST_CASE(bi3lyx_mainnet_reanchor_parameters)
+{
+    const auto chain_params{CreateChainParams(*m_node.args, ChainType::MAIN)};
+    const auto& consensus{chain_params->GetConsensus()};
+    BOOST_CHECK_EQUAL(consensus.nASERTAnchorHeight, 21U);
+    BOOST_CHECK_EQUAL(consensus.nASERTHalfLife, 172800);
+    BOOST_CHECK_EQUAL(consensus.nASERTReanchorHeight, 1440U);
+    BOOST_CHECK_EQUAL(consensus.nASERTReanchorHalfLife, 12 * 60 * 60);
+}
+
+namespace {
+//! Mainnet-like chain up to and including the re-anchor block. It copies the real history:
+//! blocks 22-27 came quickly (slightly harder than powLimit), then the chain fell far behind.
+//! The vector must already hold at least last_height + 1 entries (CBlockIndex cannot be moved).
+void BuildMainnetLikeChain(std::vector<CBlockIndex>& chain, const Consensus::Params& consensus, const int last_height)
+{
+    const uint32_t pow_limit_bits{UintToArith256(consensus.powLimit).GetCompact()};
+    for (int height = 0; height <= last_height; ++height) {
+        chain[height].nHeight = height;
+        chain[height].pprev = height == 0 ? nullptr : &chain[height - 1];
+        if (height == 0) {
+            chain[height].nTime = 1794250150;
+        } else if (height == 1) {
+            chain[height].nTime = 1795424842;
+        } else if (height <= 27) {
+            chain[height].nTime = chain[height - 1].nTime + 150;
+        } else {
+            chain[height].nTime = chain[height - 1].nTime + 1800;
+        }
+        if (height == 0) {
+            chain[height].nBits = pow_limit_bits;
+        } else {
+            CBlockHeader candidate;
+            candidate.nTime = chain[height].nTime;
+            chain[height].nBits = GetNextWorkRequired(&chain[height - 1], &candidate, consensus);
+        }
+    }
+}
+} // namespace
+
+BOOST_AUTO_TEST_CASE(bi3lyx_mainnet_reanchor_keeps_history_valid)
+{
+    const auto chain_params{CreateChainParams(*m_node.args, ChainType::MAIN)};
+    const auto& consensus{chain_params->GetConsensus()};
+    auto original{consensus};
+    original.nASERTReanchorHeight = 0;
+    const int reanchor{static_cast<int>(consensus.nASERTReanchorHeight)};
+    const uint32_t pow_limit_bits{UintToArith256(consensus.powLimit).GetCompact()};
+
+    std::vector<CBlockIndex> chain(reanchor + 1);
+    BuildMainnetLikeChain(chain, original, reanchor);
+    // Like the real chain, some early blocks are harder than powLimit.
+    BOOST_CHECK_NE(chain[23].nBits, pow_limit_bits);
+    // Every block up to and including the re-anchor gets exactly the same target as before.
+    for (int height = 1; height <= reanchor; ++height) {
+        for (const uint32_t delta : {0U, 1U, 600U, 86400U}) {
+            CBlockHeader candidate;
+            candidate.nTime = chain[height - 1].nTime + delta;
+            BOOST_CHECK_EQUAL(GetNextWorkRequired(&chain[height - 1], &candidate, consensus),
+                              GetNextWorkRequired(&chain[height - 1], &candidate, original));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(bi3lyx_mainnet_difficulty_rises_after_reanchor)
+{
+    const auto chain_params{CreateChainParams(*m_node.args, ChainType::MAIN)};
+    const auto& consensus{chain_params->GetConsensus()};
+    auto original{consensus};
+    original.nASERTReanchorHeight = 0;
+    const int reanchor{static_cast<int>(consensus.nASERTReanchorHeight)};
+    const int blocks_per_half_life{static_cast<int>(consensus.nASERTReanchorHalfLife / consensus.nPowTargetSpacing)};
+    BOOST_CHECK_EQUAL(blocks_per_half_life, 72);
+    const arith_uint256 pow_limit{UintToArith256(consensus.powLimit)};
+    const uint32_t pow_limit_bits{pow_limit.GetCompact()};
+
+    std::vector<CBlockIndex> chain(reanchor + 1 + blocks_per_half_life);
+    BuildMainnetLikeChain(chain, original, reanchor);
+    BOOST_CHECK_EQUAL(chain[reanchor].nBits, pow_limit_bits);
+
+    // On schedule right after the re-anchor: the target stays at the re-anchor block's bits.
+    CBlockHeader on_schedule;
+    on_schedule.nTime = chain[reanchor].nTime + 600;
+    BOOST_CHECK_EQUAL(GetNextWorkRequired(&chain[reanchor], &on_schedule, consensus), pow_limit_bits);
+
+    // A burst of blocks at the same second runs ahead of the new schedule.
+    for (int height = reanchor + 1; height < static_cast<int>(chain.size()); ++height) {
+        chain[height].nHeight = height;
+        chain[height].pprev = &chain[height - 1];
+        chain[height].nTime = chain[reanchor - 1].nTime;
+        CBlockHeader candidate;
+        candidate.nTime = chain[height].nTime;
+        chain[height].nBits = GetNextWorkRequired(&chain[height - 1], &candidate, consensus);
+        // The original rules, weeks behind schedule, would still give powLimit.
+        BOOST_CHECK_EQUAL(GetNextWorkRequired(&chain[height - 1], &candidate, original), pow_limit_bits);
+    }
+    arith_uint256 first_target, last_target;
+    first_target.SetCompact(chain[reanchor + 1].nBits);
+    last_target.SetCompact(chain.back().nBits);
+    BOOST_CHECK(first_target < pow_limit);
+    // 72 blocks ahead of the new schedule (one half-life) at least doubles the difficulty.
+    BOOST_CHECK(last_target * 2 <= pow_limit);
+}
+
+BOOST_AUTO_TEST_CASE(bi3lyx_mainnet_reanchor_reorg_uses_branch_block)
+{
+    const auto chain_params{CreateChainParams(*m_node.args, ChainType::MAIN)};
+    const auto& consensus{chain_params->GetConsensus()};
+    auto original{consensus};
+    original.nASERTReanchorHeight = 0;
+    const int reanchor{static_cast<int>(consensus.nASERTReanchorHeight)};
+    std::vector<CBlockIndex> first(reanchor + 1);
+    std::vector<CBlockIndex> second(reanchor + 1);
+    BuildMainnetLikeChain(first, original, reanchor);
+    BuildMainnetLikeChain(second, original, reanchor);
+    second[reanchor - 1].nTime += 86400; // the second branch's re-anchor parent is one day later
+    second[reanchor].nTime += 86400;
+    CBlockHeader candidate;
+    candidate.nTime = first[reanchor].nTime + 600;
+    BOOST_CHECK_NE(GetNextWorkRequired(&first[reanchor], &candidate, consensus),
+                   GetNextWorkRequired(&second[reanchor], &candidate, consensus));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

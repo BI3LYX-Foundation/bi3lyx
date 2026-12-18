@@ -27,6 +27,15 @@ unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHead
         assert(pblock != nullptr);
         if (!pblock) return 0;
         if (params.nASERTAnchorHeight > std::numeric_limits<int>::max()) return 0;
+        if (params.nASERTReanchorHeight > params.nASERTAnchorHeight && height > params.nASERTReanchorHeight) {
+            if (params.nASERTReanchorHeight > std::numeric_limits<int>::max()) return 0;
+            const CBlockIndex* reanchor{pindexLast->GetAncestor(static_cast<int>(params.nASERTReanchorHeight))};
+            if (!reanchor || !reanchor->pprev) return 0;
+            const auto required{CalculateASERTWorkRequired(height, pblock->nTime, reanchor->nBits,
+                                                            reanchor->pprev->nTime, params.nASERTReanchorHeight,
+                                                            params.nASERTReanchorHalfLife, params)};
+            return required.value_or(0);
+        }
         const CBlockIndex* anchor{pindexLast->GetAncestor(static_cast<int>(params.nASERTAnchorHeight))};
         if (!anchor || !anchor->pprev) return 0;
         const auto required{CalculateASERTWorkRequired(height, pblock->nTime, anchor->nBits,
@@ -74,9 +83,18 @@ std::optional<uint32_t> CalculateASERTWorkRequired(const uint64_t height, const 
                                                     const uint32_t anchor_bits, const uint32_t anchor_parent_time,
                                                     const Consensus::Params& params)
 {
-    if (params.nASERTHalfLife <= 0 || params.nPowTargetSpacing <= 0 ||
-        params.nASERTAnchorHeight == 0 ||
-        height < params.nASERTAnchorHeight) {
+    return CalculateASERTWorkRequired(height, time, anchor_bits, anchor_parent_time,
+                                      params.nASERTAnchorHeight, params.nASERTHalfLife, params);
+}
+
+std::optional<uint32_t> CalculateASERTWorkRequired(const uint64_t height, const uint32_t time,
+                                                    const uint32_t anchor_bits, const uint32_t anchor_parent_time,
+                                                    const uint64_t anchor_height, const int64_t half_life,
+                                                    const Consensus::Params& params)
+{
+    if (half_life <= 0 || params.nPowTargetSpacing <= 0 ||
+        anchor_height == 0 ||
+        height < anchor_height) {
         return std::nullopt;
     }
 
@@ -87,14 +105,14 @@ std::optional<uint32_t> CalculateASERTWorkRequired(const uint64_t height, const 
     if ((pow_limit >> 239) != 0) return std::nullopt;
 
     const int64_t time_diff{int64_t{time} - int64_t{anchor_parent_time}};
-    const uint64_t height_diff_unsigned{height - params.nASERTAnchorHeight};
+    const uint64_t height_diff_unsigned{height - anchor_height};
     const int64_t max_schedule_error{std::numeric_limits<int64_t>::max() / 65536};
     const int64_t max_blocks_time{max_schedule_error - std::numeric_limits<uint32_t>::max()};
     const int64_t max_block_count{max_blocks_time / params.nPowTargetSpacing};
     if (max_block_count <= 0 || height_diff_unsigned >= static_cast<uint64_t>(max_block_count)) return std::nullopt;
     const int64_t height_diff{static_cast<int64_t>(height_diff_unsigned)};
     const int64_t schedule_error{time_diff - params.nPowTargetSpacing * (height_diff + 1)};
-    const int64_t exponent{(schedule_error * 65536) / params.nASERTHalfLife};
+    const int64_t exponent{(schedule_error * 65536) / half_life};
 
     static_assert(int64_t(-1) >> 1 == int64_t(-1),
                   "ASERT requires arithmetic right shifts for signed integers");

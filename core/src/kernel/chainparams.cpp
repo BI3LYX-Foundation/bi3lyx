@@ -141,6 +141,11 @@ public:
         consensus.fPowNoRetargeting = false;
         consensus.nASERTHalfLife = 172800;
         consensus.nASERTAnchorHeight = 21;
+        // ASERT re-anchor (doc/asert-reanchor.md): by block 1160 the chain was 17 days behind the
+        // schedule of the block-21 anchor, which pinned difficulty at powLimit. Above block 1440,
+        // ASERT restarts from that block with a 12-hour half-life. Earlier blocks keep the rules above.
+        consensus.nASERTReanchorHeight = 1440;
+        consensus.nASERTReanchorHalfLife = 12 * 60 * 60;
         consensus.nMinimumBlockVersion = 4;
         consensus.nMinimumBlockVersionHeight = 1;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;

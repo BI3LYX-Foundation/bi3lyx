@@ -130,6 +130,11 @@ struct Params {
     /** ASERT parameters; a zero half-life disables ASERT on this network. */
     int64_t nASERTHalfLife{0};
     uint64_t nASERTAnchorHeight{0};
+    /** Optional ASERT re-anchor. Above nASERTReanchorHeight, ASERT restarts from that block (its bits and
+     *  its parent's time) with nASERTReanchorHalfLife. Blocks up to and including it keep the original
+     *  ASERT rules. A zero height disables the re-anchor. */
+    uint64_t nASERTReanchorHeight{0};
+    int64_t nASERTReanchorHalfLife{0};
     /** Minimum block version and the height from which it is enforced. */
     int32_t nMinimumBlockVersion{0};
     int nMinimumBlockVersionHeight{0};

@@ -314,4 +314,78 @@ BOOST_AUTO_TEST_CASE(asert_difficulty_is_checked_in_both_sync_phases)
     BOOST_CHECK_EQUAL(invalid_hss.GetState(), State::FINAL);
 }
 
+BOOST_AUTO_TEST_CASE(asert_reanchor_is_checked_in_both_sync_phases)
+{
+    auto consensus{Params().GetConsensus()};
+    consensus.powLimit = uint256{"00000004d37a0000000000000000000000000000000000000000000000000000"};
+    consensus.nASERTHalfLife = 172800;
+    consensus.nASERTAnchorHeight = 21;
+    consensus.nASERTReanchorHeight = 30;
+    consensus.nASERTReanchorHalfLife = 43200;
+    const int64_t anchor_height{static_cast<int64_t>(consensus.nASERTAnchorHeight)};
+    const int64_t reanchor_height{static_cast<int64_t>(consensus.nASERTReanchorHeight)};
+    const uint32_t initial_bits{UintToArith256(consensus.powLimit).GetCompact()};
+    constexpr int64_t last_height{40};
+    std::vector<CBlockHeader> headers(last_height);
+    uint256 previous_hash{genesis.GetHash()};
+    // Blocks come every 600 s up to the re-anchor, then every 60 s: ahead of schedule.
+    const auto header_time = [&](const int64_t height) -> uint32_t {
+        return height <= reanchor_height ? genesis.nTime + height * 600
+                                         : genesis.nTime + reanchor_height * 600 + (height - reanchor_height) * 60;
+    };
+    const uint32_t anchor_parent_time{header_time(anchor_height - 1)};
+    const uint32_t reanchor_parent_time{header_time(reanchor_height - 1)};
+    std::vector<uint32_t> old_rule_bits(last_height + 1);
+
+    for (int64_t height = 1; height <= last_height; ++height) {
+        auto& header{headers.at(height - 1)};
+        header.nVersion = 4;
+        header.hashPrevBlock = previous_hash;
+        header.nTime = header_time(height);
+        if (height < anchor_height) {
+            header.nBits = initial_bits;
+        } else if (height == anchor_height) {
+            header.nBits = headers.at(height - 2).nBits;
+        } else {
+            const auto old_rule{CalculateASERTWorkRequired(height, header.nTime, initial_bits,
+                                                           anchor_parent_time, consensus)};
+            BOOST_REQUIRE(old_rule);
+            old_rule_bits.at(height) = *old_rule;
+            if (height <= reanchor_height) {
+                header.nBits = *old_rule;
+            } else {
+                const auto required{CalculateASERTWorkRequired(height, header.nTime,
+                                                               headers.at(reanchor_height - 1).nBits,
+                                                               reanchor_parent_time, reanchor_height,
+                                                               consensus.nASERTReanchorHalfLife, consensus)};
+                BOOST_REQUIRE(required);
+                header.nBits = *required;
+            }
+        }
+        previous_hash = header.GetHash();
+    }
+    // The 12-hour half-life reacts faster than the original rules to the same blocks.
+    BOOST_CHECK_NE(headers.back().nBits, old_rule_bits.back());
+
+    HeadersSyncState hss{0, consensus,
+                         HeadersSyncParams{.commitment_period = 100, .redownload_buffer_size = 100},
+                         chain_start, chain_start.nChainWork + 1};
+    const auto presync_result{hss.ProcessNextHeaders(headers, true)};
+    BOOST_CHECK(presync_result.success);
+    BOOST_CHECK_EQUAL(hss.GetState(), State::REDOWNLOAD);
+    const auto redownload_result{hss.ProcessNextHeaders(headers, true)};
+    BOOST_CHECK(redownload_result.success);
+    BOOST_CHECK_EQUAL(hss.GetState(), State::FINAL);
+    BOOST_CHECK_EQUAL(redownload_result.pow_validated_headers.size(), headers.size());
+
+    // A header above the re-anchor that still follows the original rules is rejected.
+    auto invalid_headers{headers};
+    invalid_headers.at(last_height - 1).nBits = old_rule_bits.back();
+    HeadersSyncState invalid_hss{0, consensus,
+                                 HeadersSyncParams{.commitment_period = 100, .redownload_buffer_size = 100},
+                                 chain_start, arith_uint256{1} << 255};
+    const auto invalid_result{invalid_hss.ProcessNextHeaders(invalid_headers, true)};
+    BOOST_CHECK(!invalid_result.success);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
