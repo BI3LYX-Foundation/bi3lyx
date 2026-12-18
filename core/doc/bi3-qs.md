@@ -89,11 +89,12 @@ Les vérifications se font dans cet ordre :
 
 | | P2WPKH | BI3-QS |
 |---|---|---|
-| Données witness par entrée | ~108 o | 3 833 o |
-| Taille virtuelle, transaction 1 entrée / 1 sortie | ~110 vB | **~1 070 vB** |
+| Données witness par entrée | ~108 o | 3 838 o |
+| Taille virtuelle, transaction 1 entrée / 1 sortie | ~110 vB | **~1 055 vB** |
 
-La remise segwit (÷4) absorbe l'essentiel de la taille. La vérification ML-DSA-44 prend environ 0,1 ms.
-Le poids maximal d'un bloc limite à environ 3 500 le nombre d'entrées BI3-QS par bloc, soit moins de 0,5 s de vérification dans le pire cas. Aucun compteur de sigops supplémentaire n'est donc introduit.
+La remise segwit (÷4) absorbe l'essentiel de la taille. Une entrée BI3-QS pèse environ 4 000 unités de poids : un bloc de 4 000 000 WU en contient donc au plus environ 1 000.
+
+Mesures (médiane de 3 000 exécutions, 1 thread, VPS 8 vCPU AMD EPYC, Debian 13, GCC `-O2`) : vérification ML-DSA-44 175–193 µs, vérification ECDSA 54–58 µs, soit 230–250 µs par entrée. Un bloc rempli d'entrées BI3-QS se vérifie donc en environ 0,25 s sur un seul cœur ; le nœud répartit en plus les vérifications de scripts sur plusieurs threads. Aucun compteur de sigops supplémentaire n'est introduit. Le programme de mesure est dans `contrib/bi3qs-bench/` pour reproduire ces chiffres.
 
 ## 6. Dérivation des clés (RPC expérimentales)
 
@@ -117,6 +118,7 @@ RPC :
 - Les clés publiques BI3-QS ne se déduisent pas d'une xpub : il faut la clé privée une fois par adresse. Le wallet les calcule en remplissant le keypool (wallet déverrouillé) et les garde dans le cache du descripteur (enregistrement `walletdescriptorbi3qscache`). Un wallet chiffré et verrouillé distribue les adresses déjà préparées ; `keypoolrefill` (déverrouillé) en prépare d'autres.
 - Activation dans un wallet : `createwalletdescriptor bi3qs` (ou, dans l'interface Qt, « Recevoir » → type « Post-quantique (BI3-QS) », qui le propose au premier usage). Jamais automatique.
 - Ensuite : `getnewaddress "" bi3qs`, et les commandes habituelles (`sendtoaddress`, `send`, PSBT, Qt) signent les entrées BI3-QS. La monnaie rendue est BI3-QS si un destinataire est BI3-QS ou si une entrée choisie à la main est BI3-QS (sauf `change_type`/`-changetype` explicite). Pour que toute monnaie rendue soit BI3-QS : `-changetype=bi3qs`.
+- **Limite connue (1.1.0) :** le secret `S` est une clé enfant BIP32 non durcie, dérivée de la xpub du compte. Cette xpub est une clé sur courbe elliptique : un futur attaquant quantique qui l'obtiendrait (export watch-only partagé, `listdescriptors`, fichier `wallet.dat` volé, où elle reste lisible même si le wallet est chiffré) pourrait retrouver toutes les clés BI3-QS du wallet. Les données publiées sur la chaîne ne suffisent pas et les règles de consensus ne sont pas en cause. La version 1.1.1 dérivera `S` par hachage d'un secret sans clé publique elliptique. D'ici là : ne partagez jamais la xpub ni un export watch-only d'un wallet qui détient des BI3-QS, et gardez les sauvegardes hors ligne.
 - **Compatibilité descendante :** une fois `bi3qs()` ajouté, un wallet ne peut plus être ouvert par une version antérieure à 1.1.0. Sauvegardez le wallet **avant** et **après** l'activation.
 - Test : `test/functional/wallet_bi3qs.py` (réception, dépense, monnaie rendue, frais, redémarrage, chiffrement, restauration, refus avant activation).
 
@@ -133,7 +135,7 @@ RPC :
 
 ## 8. Reste à faire
 
-1. Revue de code indépendante et audit cryptographique.
+1. Revue de code indépendante et audit cryptographique. Des revues assistées par IA ont été faites en décembre 2026 ; elles ont trouvé la limite de dérivation décrite en section 6 bis (correction prévue en 1.1.1) et aucun problème critique de consensus.
 2. Fuzzing des nouveaux chemins (`script_flags`, cible dédiée à `VerifyWitnessProgram`).
 3. Wallets légers (web, Android, desktop Electron) : non pris en charge pour l'instant ; seul le wallet du nœud (Core/Qt) gère BI3-QS.
 4. Mise à jour coordonnée de tous les nœuds mainnet avant la première utilisation.
