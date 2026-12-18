@@ -73,7 +73,7 @@ keys, recovery phrases, wallet files or RPC credentials in an issue.
 
 Known limitation in 1.1.0: in the node wallet, BI3-QS secrets are derived
 from the account xpub. Do not share the xpub or a watch-only export of a
-wallet that holds BI3-QS coins. A fix is planned for 1.1.1; see the
+wallet that holds BI3-QS coins. A fix is planned for a later wallet release; see the
 [BI3-QS specification](core/doc/bi3-qs.md), section 6 bis.
 
 ## License

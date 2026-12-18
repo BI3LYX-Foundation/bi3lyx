@@ -3,6 +3,30 @@
 This repository is based on Bitcoin Core 32.1.0 and has independent BI3LYX
 integration changes.
 
+## 1.2.0 - 2026-12-18 (mandatory upgrade before block 1500)
+
+### Consensus (hard fork at block 1501)
+
+- ASERT difficulty re-anchor: above block 1500, ASERT restarts from that block
+  with a 12-hour half-life. Blocks up to 1500 keep the original rules (anchor 21,
+  2-day half-life), so the existing chain stays valid. See `doc/asert-reanchor.md`.
+- Reason: the chain was 17 days behind the original schedule, which held the
+  difficulty at its minimum and left about 2,449 blocks open to a single
+  rented SHA-256d miner.
+- Header pre-sync checks the same rule.
+
+### Upgrade
+
+- Every node and every miner must run 1.2.0 **before block 1500**. A 1.1.0 node
+  will reject the first harder block after 1500 and stop following the chain.
+- Peers running 1.2.0 report the user agent `/BI3LYX:1.2.0/`.
+
+### Tools and documentation
+
+- `contrib/asert-sim/asert_sim.py`: simulation of a large miner under the old and
+  new rules, checked against the official ASERT vectors.
+- `contrib/bi3qs-bench/`: BI3-QS signature benchmark.
+
 ## Candidate - 2026-11-26
 
 ### BI3LYX integration
