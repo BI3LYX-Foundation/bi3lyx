@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Simulate a large SHA-256d miner joining BI3LYX Mainnet, under the original ASERT
-settings (anchor 21, half-life 2 days) and under the re-anchor (anchor 1440, half-life 12 h).
+settings (anchor 21, half-life 2 days) and under the re-anchor (anchor 1500, half-life 12 h).
 
 The ASERT formula is a line-by-line port of CalculateASERTWorkRequired() in src/pow.cpp.
 The miner always uses the latest timestamp the network accepts (now + 2 hours), which makes
@@ -76,8 +76,8 @@ def main():
         for horizon in (3600, 24 * 3600, 72 * 3600):
             simulate("original (anchor 21, 2 days)", tip_height, tip_time, 21, old_anchor_parent,
                      172800, hashrate, horizon)
-            # Re-anchor: the miner arrives right after block 1439, mined at tip_time.
-            simulate("re-anchor (1440, 12 hours)", 1439, tip_time, 1440, tip_time,
+            # Re-anchor: the miner arrives right after block 1499, mined at tip_time.
+            simulate("re-anchor (1500, 12 hours)", 1499, tip_time, 1500, tip_time,
                      43200, hashrate, horizon)
         print()
 

@@ -507,7 +507,7 @@ BOOST_AUTO_TEST_CASE(bi3lyx_mainnet_reanchor_parameters)
     const auto& consensus{chain_params->GetConsensus()};
     BOOST_CHECK_EQUAL(consensus.nASERTAnchorHeight, 21U);
     BOOST_CHECK_EQUAL(consensus.nASERTHalfLife, 172800);
-    BOOST_CHECK_EQUAL(consensus.nASERTReanchorHeight, 1440U);
+    BOOST_CHECK_EQUAL(consensus.nASERTReanchorHeight, 1500U);
     BOOST_CHECK_EQUAL(consensus.nASERTReanchorHalfLife, 12 * 60 * 60);
 }
 
