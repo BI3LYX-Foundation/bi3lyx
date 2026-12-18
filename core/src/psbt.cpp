@@ -4,6 +4,8 @@
 
 #include <psbt.h>
 
+#include <script/bi3qs.h>
+
 #include <common/types.h>
 #include <node/types.h>
 #include <policy/policy.h>
@@ -732,8 +734,10 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
     // Verify that a witness signature was produced in case one was required.
     if (require_witness_sig && !sigdata.witness) return util::Unexpected{PSBTError::INCOMPLETE};
 
-    // If we are not finalizing, set sigdata.complete to false to not set the scriptWitness
-    if (!options.finalize && sigdata.complete) sigdata.complete = false;
+    // If we are not finalizing, set sigdata.complete to false to not set the scriptWitness.
+    // BI3-QS (doc/bi3-qs.md): there is no PSBT field for a partial BI3-QS signature, so its only
+    // form is the final witness. Keep it, or the signature would be lost.
+    if (!options.finalize && sigdata.complete && !bi3qs::IsBI3QSScript(utxo.scriptPubKey)) sigdata.complete = false;
 
     input.FromSignatureData(sigdata);
 

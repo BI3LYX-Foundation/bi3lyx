@@ -3839,9 +3839,13 @@ void CWallet::SetupDescriptorScriptPubKeyMans(WalletBatch& batch, const CExtKey&
 {
     AssertLockHeld(cs_wallet);
     for (bool internal : {false, true}) {
+        // BI3-QS (doc/bi3-qs.md) is not set up automatically. But when the wallet already uses it and
+        // gets a new seed (encryptwallet), move it to the new seed too, like every other type.
+        const bool has_bi3qs{account == 0 && GetScriptPubKeyMan(OutputType::BI3QS, internal) != nullptr};
         for (OutputType t : OUTPUT_TYPES) {
             SetupDescriptorScriptPubKeyMan(batch, master_key, t, internal, account);
         }
+        if (has_bi3qs) SetupDescriptorScriptPubKeyMan(batch, master_key, OutputType::BI3QS, internal, account);
     }
 }
 
