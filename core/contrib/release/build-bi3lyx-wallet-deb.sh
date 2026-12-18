@@ -5,7 +5,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 BUILD_DIR=${BUILD_DIR:-"$SOURCE_DIR/build-bi3lyx-wallet-qt"}
 OUTPUT_DIR=${1:-/tmp/bi3lyx-wallet-release}
-VERSION=32.1.0~preview1
+VERSION=${VERSION:-1.2.0}
 STAGING=$(mktemp -d "${TMPDIR:-/tmp}/bi3lyx-wallet-package.XXXXXX")
 trap 'rm -rf -- "$STAGING"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -59,11 +59,13 @@ Version: $VERSION
 Section: net
 Priority: optional
 Architecture: amd64
-Maintainer: BI3LYX local preview build
-Depends: libc6 (>= 2.41), libgcc-s1, libstdc++6, libfontconfig1, libfreetype6, libxcb-cursor0
+Maintainer: BI3LYX <bi3lyx@proton.me>
+Homepage: https://bi3lyx.com
+Depends: libc6 (>= 2.38), libgcc-s1, libstdc++6 (>= 13), libfontconfig1, libfreetype6, libssl3t64 | libssl3, zlib1g, libzstd1
 Description: BI3LYX Core full-node wallet
  Qt desktop wallet and validating full node for BI3LYX.
- This unsigned local preview is not an official release.
+ Built with Qt from depends (static); verify the package with SHA256SUMS
+ and its GPG signature before installing.
 EOF
 
 OUTPUT="$OUTPUT_DIR/bi3lyx-core-qt_${VERSION}_amd64.deb"

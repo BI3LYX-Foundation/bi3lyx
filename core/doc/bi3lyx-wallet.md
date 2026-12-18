@@ -24,19 +24,22 @@ cmake --build build-wallet --target bitcoin-qt -j"$(nproc)"
 
 Run `build-wallet/bin/bi3lyx-qt`. Windows and Android build instructions are not provided yet because those application targets and their toolchains have not been completed and verified.
 
-## Debian preview package
+## Debian package
 
-After building the Qt target, a local Debian 13 amd64 package can be staged
-without installing it on the build machine:
+After building the Qt target with the `depends` toolchain (Qt is linked
+statically), stage the amd64 package without installing it on the build machine:
 
 ```sh
 BUILD_DIR=build-wallet contrib/release/build-bi3lyx-wallet-deb.sh /tmp/bi3lyx-wallet-release
 ```
 
-The package contains the Qt full-node wallet and its desktop launcher. It is
-an unsigned local preview from the current checkout, not an official release.
-Do not publish it as an official download until the source revision, release
-signing key, signature, and artifact verification procedure have been approved.
+The package contains the Qt full-node wallet and its desktop launcher. It needs
+glibc 2.38 or newer (Debian 13, Ubuntu 24.04 or later). Official packages are
+listed in the release `SHA256SUMS` file, signed with the BI3LYX release key;
+check both before installing.
+
+BI3LYX Core 1.2.0 is a mandatory upgrade: from block 1500 the network uses
+the new ASERT difficulty anchor, and older wallets stop following the chain.
 
 ## Create, receive, and send
 
@@ -46,11 +49,10 @@ signing key, signature, and artifact verification procedure have been approved.
 4. Use **Send** to enter the recipient and amount. Review the destination, amount, and displayed fee before confirming.
 5. BI3LYX uses eight decimal places. Mainnet addresses use the `bi3` human-readable prefix.
 
-Mainnet DNS discovery is configured through `seed.bi3lyx.com.`. The last
-recorded network diagnostic (2026-11-20) observed only the Genesis block; that
-is historical, not a live network-status check. Before relying on Mainnet,
-check the local node's `getblockchaininfo` and `getpeerinfo` results. A node
-synchronized only to Genesis still has no post-Genesis transaction history.
+Mainnet DNS discovery is configured through `seed.bi3lyx.com.`. Before
+relying on Mainnet, check the local node's `getblockchaininfo` and
+`getpeerinfo` results: the wallet shows confirmed funds only once the node has
+synchronized.
 
 ## Debian desktop with 4 GB RAM
 
@@ -73,9 +75,8 @@ access-controlled location.
 
 The optional desktop miner communicates with the local node over RPC. Only
 enable `server=1` when using that miner, keep RPC bound to localhost (the
-default), and never expose the RPC port to the Internet. At the current
-Genesis-only Mainnet state, `getblocktemplate` refuses work while the node is
-in initial sync. The miner must report that state and stop; it must not use
+default), and never expose the RPC port to the Internet. `getblocktemplate`
+refuses work while the node is in initial sync. The miner must report that state and stop; it must not use
 local block-generation RPCs to bypass it.
 
 Coinbase rewards require 100 confirmations before they may be spent. The
