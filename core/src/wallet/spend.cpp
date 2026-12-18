@@ -1098,6 +1098,15 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         }
     }
 
+    // BI3-QS (doc/bi3-qs.md): a witness v2 program that is not 32 bytes is not a BI3-QS address and
+    // anyone could spend coins sent to it.
+    for (const auto& recipient : vecSend) {
+        if (const auto* w = std::get_if<WitnessUnknown>(&recipient.dest);
+            w && w->GetWitnessVersion() == bi3qs::WITNESS_VERSION && w->GetWitnessProgram().size() != bi3qs::PROGRAM_SIZE) {
+            return util::Error{_("Invalid BI3-QS address: a version 2 witness program must be 32 bytes.")};
+        }
+    }
+
     FastRandomContext rng_fast;
     CMutableTransaction txNew; // The resulting transaction that we make
 

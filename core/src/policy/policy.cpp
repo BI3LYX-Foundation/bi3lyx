@@ -153,6 +153,16 @@ bool IsStandardTx(const CTransaction& tx, const std::optional<unsigned>& max_dat
         } else if ((whichType == TxoutType::MULTISIG) && (!permit_bare_multisig)) {
             reason = "bare-multisig";
             return false;
+        } else if (whichType == TxoutType::WITNESS_UNKNOWN) {
+            // BI3-QS (doc/bi3-qs.md): witness v2 is taken. A v2 program that is not 32 bytes is not a
+            // BI3-QS output and anyone can spend it, so do not relay transactions that create one.
+            int witness_version;
+            std::vector<unsigned char> witness_program;
+            if (txout.scriptPubKey.IsWitnessProgram(witness_version, witness_program) &&
+                witness_version == bi3qs::WITNESS_VERSION && witness_program.size() != bi3qs::PROGRAM_SIZE) {
+                reason = "bi3qs-bad-program-size";
+                return false;
+            }
         }
     }
 

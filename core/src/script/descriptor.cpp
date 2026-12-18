@@ -1374,6 +1374,8 @@ public:
     BI3QSDescriptor(std::unique_ptr<PubkeyProvider> prov) : DescriptorImpl(Vector(std::move(prov)), "bi3qs") {}
     std::optional<OutputType> GetOutputType() const override { return OutputType::BI3QS; }
     bool IsSingleType() const final { return true; }
+    // The address needs the private key of P (or a cached result), never only its public key.
+    bool CanSelfExpand() const override { return false; }
 
     std::optional<int64_t> ScriptSize() const override { return 1 + 1 + 32; }
 

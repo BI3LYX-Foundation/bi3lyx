@@ -108,6 +108,7 @@ BASE_SCRIPTS = [
     'feature_bi3qs.py',
     'feature_bi3lyx_yespower.py',
     'wallet_bi3qs.py',
+    'wallet_bi3qs_fixes.py',
     'feature_block.py',
     'mempool_ephemeral_dust.py',
     'wallet_conflicts.py',

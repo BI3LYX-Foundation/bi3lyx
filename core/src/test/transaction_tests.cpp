@@ -1005,11 +1005,19 @@ BOOST_AUTO_TEST_CASE(test_IsStandard)
     for (int op = OP_1; op <= OP_16; op += 1) {
         t.vout[0].scriptPubKey = CScript() << (opcodetype)op << std::vector<unsigned char>(2, 0);
         t.vout[0].nValue = 240;
+        if (op == OP_2) {
+            // BI3-QS (doc/bi3-qs.md): witness v2 programs must be 32 bytes to be relayed.
+            CheckIsNotStandard(t, "bi3qs-bad-program-size");
+            continue;
+        }
         CheckIsStandard(t);
 
         t.vout[0].nValue = 239;
         CheckIsNotStandard(t, "dust");
     }
+    t.vout[0].scriptPubKey = CScript() << OP_2 << std::vector<unsigned char>(32, 0);
+    t.vout[0].nValue = 1000;
+    CheckIsStandard(t);
 
     // Check anchor outputs
     t.vout[0].scriptPubKey = CScript() << OP_1 << ANCHOR_BYTES;

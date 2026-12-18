@@ -80,7 +80,9 @@ const QStringList historyFilter = QStringList()
     << "signrawtransactionwithkey"
     << "walletpassphrase"
     << "walletpassphrasechange"
-    << "encryptwallet";
+    << "encryptwallet"
+    << "bi3qs_keygen"
+    << "bi3qs_signrawtransaction";
 
 }
 

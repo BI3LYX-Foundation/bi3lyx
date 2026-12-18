@@ -7,6 +7,7 @@
 
 #include <wallet/rpc/wallet.h>
 
+#include <chainparams.h>
 #include <coins.h>
 #include <core_io.h>
 #include <key.h>
@@ -786,6 +787,17 @@ static RPCMethod createwalletdescriptor()
                 internals.push_back(internal_only.get_bool());
             }
 
+            // BI3-QS (doc/bi3-qs.md): the descriptor is the same every time for a given HD key, so a wallet
+            // restored from an older backup may already have BI3-QS coins. Rescan from activation.
+            const bool rescan_bi3qs{*output_type == OutputType::BI3QS};
+            WalletRescanReserver reserver(*pwallet);
+            if (rescan_bi3qs && !reserver.reserve()) {
+                throw JSONRPCError(RPC_WALLET_ERROR, "Wallet is currently rescanning. Abort existing rescan or wait.");
+            }
+            UniValue out{UniValue::VOBJ};
+            uint256 rescan_block;
+            int rescan_height{0};
+            {
             LOCK(pwallet->cs_wallet);
             EnsureWalletIsUnlocked(*pwallet);
 
@@ -856,8 +868,17 @@ static RPCMethod createwalletdescriptor()
                 CHECK_NONFATAL(ok);
                 descs.push_back(desc_str);
             }
-            UniValue out{UniValue::VOBJ};
             out.pushKV("descs", std::move(descs));
+            if (rescan_bi3qs) {
+                rescan_height = std::clamp(Params().GetConsensus().BI3QSHeight, 0, std::max(pwallet->GetLastBlockHeight(), 0));
+                if (!pwallet->chain().findAncestorByHeight(pwallet->GetLastBlockHash(), rescan_height, interfaces::FoundBlock().hash(rescan_block))) {
+                    rescan_block.SetNull();
+                }
+            }
+            }
+            if (!rescan_block.IsNull()) {
+                pwallet->ScanForWalletTransactions(rescan_block, rescan_height, /*max_height=*/{}, reserver, /*save_progress=*/false);
+            }
             return out;
         }
     };
