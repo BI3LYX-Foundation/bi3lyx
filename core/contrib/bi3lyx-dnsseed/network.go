@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/miekg/dns"
 )
@@ -77,10 +78,10 @@ func initNetwork(jnw JNetwork) (*dnsseeder, error) {
 	if jnw.Pver < wire.BIP0037Version {
 		return nil, fmt.Errorf("Protocol encoding version must support BIP37 addr messages")
 	}
-	if len(jnw.GenesisHash) != wire.MaxHashStringSize {
-		return nil, fmt.Errorf("Genesis hash must be exactly %d hexadecimal characters", wire.MaxHashStringSize)
+	if len(jnw.GenesisHash) != chainhash.MaxHashStringSize {
+		return nil, fmt.Errorf("Genesis hash must be exactly %d hexadecimal characters", chainhash.MaxHashStringSize)
 	}
-	genesisHash, err := wire.NewShaHashFromStr(jnw.GenesisHash)
+	genesisHash, err := chainhash.NewHashFromStr(jnw.GenesisHash)
 	if err != nil {
 		return nil, fmt.Errorf("Invalid Genesis hash: %v", err)
 	}

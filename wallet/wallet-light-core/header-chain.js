@@ -14,6 +14,10 @@ const NETWORKS = Object.freeze({
     minBlockVersion: 4,
     asertHalfLife: 172800,
     asertAnchorHeight: 21,
+    // ASERT re-anchor (BI3LYX Core 1.2.0, core/doc/asert-reanchor.md): above block 1500,
+    // ASERT restarts from block 1500 with a 12-hour half-life. Blocks up to 1500 keep the rules above.
+    asertReanchorHeight: 1500,
+    asertReanchorHalfLife: 43200,
     targetSpacing: 600,
     noRetargeting: false,
   }),
@@ -28,6 +32,8 @@ const NETWORKS = Object.freeze({
     minBlockVersion: 0,
     asertHalfLife: 0,
     asertAnchorHeight: 0,
+    asertReanchorHeight: 0,
+    asertReanchorHalfLife: 0,
     targetSpacing: 600,
     noRetargeting: true,
   }),
@@ -130,14 +136,16 @@ export function calculateASERTBits({
 export function calculateBI3ASERTBits({ height, time, anchorBits, anchorParentTime, network = "main" }) {
   const params = NETWORKS[network];
   if (!params || params.asertHalfLife <= 0) throw new RangeError("ASERT is only configured for BI3LYX Mainnet");
+  // Above the re-anchor height, anchorBits and anchorParentTime must come from the re-anchor block.
+  const reanchored = params.asertReanchorHeight > params.asertAnchorHeight && height > params.asertReanchorHeight;
   return calculateASERTBits({
     height,
     time,
     anchorBits,
     anchorParentTime,
     powLimit: params.powLimit,
-    halfLife: params.asertHalfLife,
-    anchorHeight: params.asertAnchorHeight,
+    halfLife: reanchored ? params.asertReanchorHalfLife : params.asertHalfLife,
+    anchorHeight: reanchored ? params.asertReanchorHeight : params.asertAnchorHeight,
     targetSpacing: params.targetSpacing,
   });
 }
@@ -309,6 +317,16 @@ export class BI3HeaderChain {
           expectedBits = this.#params.powLimitBits;
         } else if (height === anchorHeight) {
           expectedBits = previous.bits;
+        } else if (this.#params.asertReanchorHeight > anchorHeight && height > this.#params.asertReanchorHeight) {
+          const reanchorHeight = this.#params.asertReanchorHeight;
+          const reanchor = ancestorAt(previous, reanchorHeight);
+          const reanchorParent = ancestorAt(previous, reanchorHeight - 1);
+          expectedBits = calculateBI3ASERTBits({
+            height,
+            time: current.time,
+            anchorBits: reanchor.bits,
+            anchorParentTime: reanchorParent.time,
+          });
         } else {
           const anchor = ancestorAt(previous, anchorHeight);
           const anchorParent = ancestorAt(previous, anchorHeight - 1);

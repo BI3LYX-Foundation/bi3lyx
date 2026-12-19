@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/wire"
 )
 
@@ -48,7 +49,7 @@ const (
 
 type dnsseeder struct {
 	id               wire.BitcoinNet // Magic number - Unique ID for this network. Sent in header of all messages
-	genesisHash      *wire.ShaHash   // Genesis header hash that every crawled node must advertise
+	genesisHash      *chainhash.Hash   // Genesis header hash that every crawled node must advertise
 	requiredServices wire.ServiceFlag
 	theList          map[string]*node // the list of current nodes
 	mtx              sync.RWMutex     // protect thelist

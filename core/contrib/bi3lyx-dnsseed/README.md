@@ -2,7 +2,7 @@
 
 Implémentation locale d'un crawler DNS Seed dérivée de `gombadi/dnsseeder`
 (commit `8fb97af2eb27df35ef268155656c7db12721d9f9`, Apache-2.0), adaptée au
-protocole BI3LYX. Les licences présentes dans `vendor/` doivent être conservées.
+protocole BI3LYX. Les dépendances Go (btcd 0.24.2, miekg/dns 1.1.74) sont fixées par `go.mod` et vérifiées par `go.sum`.
 
 ## État et limites
 
@@ -29,12 +29,12 @@ pour les réponses DNS ni une preuve de synchronisation complète.
 ## Compilation et tests locaux
 
 Depuis ce répertoire, avec une version Go compatible avec le module. La
-validation locale a été réalisée avec Go 1.27.4; les autres versions n'ont pas
+validation locale a été réalisée avec Go 1.27.5; les autres versions n'ont pas
 été testées :
 
 ```sh
-go test -mod=vendor ./...
-go build -mod=vendor -o bi3lyx-dnsseed .
+go test ./...
+go build -o bi3lyx-dnsseed .
 ```
 
 Le binaire écoute par défaut sur `8053` en UDP et TCP. Les deux sockets sont

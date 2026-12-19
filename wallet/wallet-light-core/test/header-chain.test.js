@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { BI3HeaderChain, calculateASERTBits } from "../header-chain.js";
+import { BI3HeaderChain, calculateASERTBits, calculateBI3ASERTBits } from "../header-chain.js";
 
 function hash256(data) {
   const first = createHash("sha256").update(data).digest();
@@ -107,4 +107,31 @@ test("selects the branch with the most accumulated work and reports a reorganiza
   assert.equal(restored.tipHash, forkTwoHash);
   assert.equal(restored.chainWork, chain.chainWork);
   assert.deepEqual(restored.exportHeaders(), chain.exportHeaders());
+});
+
+test("applies the BI3LYX Core 1.2.0 ASERT re-anchor above block 1500", () => {
+  // [height, time, anchorBits, anchorParentTime, expectedBits]. Heights up to 1500 use the block-21
+  // anchor with a 2-day half-life; above 1500 the anchor is block 1500 with a 12-hour half-life.
+  // Expected values come from core/contrib/asert-sim/asert_sim.py, a port of src/pow.cpp.
+  const vectors = [
+    [1500, 1795143800, 0x1d04d37a, 1794260000, 0x1d04bee6],
+    [1501, 1796000480, 0x1d04d37a, 1796000000, 0x1d04c554],
+    [1572, 1796000600, 0x1d04d37a, 1796000000, 0x1d0269bd],
+    [1600, 1796147000, 0x1d04d37a, 1796000000, 0x1d04d37a],
+    [1520, 1796010200, 0x1d04d37a, 1796000000, 0x1d04a4e7],
+  ];
+  for (const [height, time, anchorBits, anchorParentTime, expectedBits] of vectors) {
+    assert.equal(calculateBI3ASERTBits({ height, time, anchorBits, anchorParentTime }), expectedBits, `height ${height}`);
+  }
+  // The same inputs give a different result under the original rules, which 1.0.0 wallets still apply.
+  assert.notEqual(calculateASERTBits({
+    height: 1520,
+    time: 1796010200,
+    anchorBits: 0x1d04d37a,
+    anchorParentTime: 1796000000,
+    powLimit: BigInt("0x00000004d37a0000000000000000000000000000000000000000000000000000"),
+    halfLife: 172800,
+    anchorHeight: 21,
+    targetSpacing: 600,
+  }), 0x1d04a4e7);
 });
