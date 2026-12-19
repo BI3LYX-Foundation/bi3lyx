@@ -33,6 +33,11 @@
 
 #include <boost/test/unit_test.hpp>
 
+// <windows.h> (pulled in by the test framework on Windows) defines ERROR as a macro.
+#ifdef ERROR
+#undef ERROR
+#endif
+
 using namespace bi3lyx::lease;
 
 namespace {
