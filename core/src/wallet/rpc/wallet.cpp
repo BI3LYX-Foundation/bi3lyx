@@ -810,12 +810,39 @@ static RPCMethod createwalletdescriptor()
             CExtKey active_hdkey(xpub, *key);
 
             std::vector<std::reference_wrapper<DescriptorScriptPubKeyMan>> spkms;
-            WalletBatch batch{pwallet->GetDatabase()};
-            for (bool internal : internals) {
-                WalletDescriptor w_desc = GenerateWalletDescriptor(xpub, *output_type, internal);
-                if (!pwallet->GetDescriptorScriptPubKeyMan(w_desc)) {
-                    spkms.emplace_back(pwallet->SetupDescriptorScriptPubKeyMan(batch, active_hdkey, *output_type, internal));
+            // Descriptors that exist but are not active, e.g. because an earlier call was interrupted
+            // before the active flag was written: activate them instead of failing.
+            std::vector<std::pair<DescriptorScriptPubKeyMan*, bool>> to_activate;
+            {
+                // One database transaction for the whole setup. Without it every keypool entry is a
+                // separate synced write (about 8000 for BI3-QS), which takes minutes on a hard disk,
+                // and an interruption could leave the descriptors written but not active.
+                WalletBatch batch{pwallet->GetDatabase()};
+                if (!batch.TxnBegin()) {
+                    throw JSONRPCError(RPC_WALLET_ERROR, "Could not start a wallet database transaction");
                 }
+                try {
+                    for (bool internal : internals) {
+                        WalletDescriptor w_desc = GenerateWalletDescriptor(xpub, *output_type, internal);
+                        if (DescriptorScriptPubKeyMan* existing = pwallet->GetDescriptorScriptPubKeyMan(w_desc)) {
+                            if (pwallet->GetScriptPubKeyMan(*output_type, internal) == nullptr) {
+                                to_activate.emplace_back(existing, internal);
+                            }
+                        } else {
+                            spkms.emplace_back(pwallet->SetupDescriptorScriptPubKeyMan(batch, active_hdkey, *output_type, internal));
+                        }
+                    }
+                } catch (...) {
+                    batch.TxnAbort();
+                    throw;
+                }
+                if (!batch.TxnCommit()) {
+                    throw JSONRPCError(RPC_WALLET_ERROR, "Could not write the new descriptors to the wallet database; restart the wallet before retrying");
+                }
+            }
+            for (const auto& [existing, internal] : to_activate) {
+                pwallet->AddActiveScriptPubKeyMan(existing->GetID(), *output_type, internal);
+                spkms.emplace_back(*existing);
             }
             if (spkms.empty()) {
                 throw JSONRPCError(RPC_WALLET_ERROR, "Descriptor already exists");

@@ -3,6 +3,19 @@
 This repository is based on Bitcoin Core 32.1.0 and has independent BI3LYX
 integration changes.
 
+## 1.2.1 - 2026-12-19 (wallet fix, recommended)
+
+### Wallet
+
+- Enabling BI3-QS (post-quantum) addresses now writes all new descriptors and
+  their keypool in one database transaction. Before, every keypool entry was a
+  separate synced write (about 8,000 for BI3-QS): on a hard disk this froze the
+  Qt wallet for 5 to 15 minutes. It now takes a few seconds.
+- A wallet whose BI3-QS setup was interrupted (descriptors present but not
+  active, Qt error "Descriptor already exists") is repaired: enabling BI3-QS
+  again activates the existing descriptors.
+- No consensus change: 1.2.0 and 1.2.1 nodes follow the same chain.
+
 ## 1.2.0 - 2026-12-18 (mandatory upgrade before block 1500)
 
 ### Consensus (hard fork at block 1501)
