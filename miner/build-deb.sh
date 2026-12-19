@@ -41,13 +41,13 @@ Version: $VERSION
 Section: net
 Priority: optional
 Architecture: amd64
-Maintainer: BI3LYX local preview build
+Maintainer: BI3LYX <bi3lyx@proton.me>
 Depends: libc6 (>= 2.34), python3 (>= 3.9), python3-tk
 Description: Experimental BI3LYX Mainnet CPU miner
  Manual-start solo miner for a local BI3LYX Core node (1.3.0 or newer).
  Mines SHA-256d before block 1800 and yespower from block 1800.
  The miner refuses to request work at Genesis or while Core is syncing.
- Unsigned preview package; its checksum is not signed.
+ Verify the package with SHA256SUMS.miner and its GPG signature.
  This is not an official or stable release.
 EOF
 
