@@ -60,6 +60,25 @@ chains is unchanged because both sides of a fork at the same height use the same
 - yespower results are cached by block id (8,192 entries), because a header is checked
   several times on its way.
 
+## Protecting the SHA-256d history
+
+Blocks below the fork were mined with SHA-256d at a very low difficulty. A single Bitcoin
+ASIC could re-mine that history in seconds, and since chain work is summed over the whole
+chain, such a rewrite would outweigh weeks of yespower blocks. Two rules stop this:
+
+- **Fork finality.** Once a node's active chain is `YESPOWER_FINALITY_DEPTH` (10) blocks past
+  `YespowerHeight`, it refuses any header below `YespowerHeight` that is not already on its
+  chain (`bad-fork-prior-to-yespower`). Such a header can only start a chain that replaces
+  SHA-256d blocks. A reorganisation across the fork is therefore possible only during the
+  first 10 yespower blocks.
+- **Checkpoints.** `consensus.checkpoints` lists block hashes (mainnet: blocks 1000 and 1450).
+  A header at a listed height must have that hash (`checkpoint-mismatch`), and once a listed
+  block is known no header below it is accepted (`bad-fork-prior-to-checkpoint`). They protect
+  nodes that synchronise from scratch, which have not seen the fork yet. A later release adds
+  a checkpoint above block 1810.
+
+On regtest, `-testcheckpoint=height@hash` sets checkpoints (test only).
+
 ## Mining
 
 `getblocktemplate` returns `"powalgorithm": "sha256d"` or `"yespower"` for the next block.
@@ -82,4 +101,6 @@ deployment `yespower`.
   stored-header check, difficulty at and after the fork (on schedule, one half-life late or
   early, long stall).
 - `test/functional/feature_bi3lyx_yespower.py`: two regtest nodes across the fork; rejection of
-  SHA-256d-only blocks by `submitblock` and over P2P; RPCs; restart and `-reindex`.
+  SHA-256d-only blocks by `submitblock` and over P2P; RPCs; restart and `-reindex`; fork
+  finality (side branch below the fork accepted before the depth, refused after it);
+  checkpoint mismatch and forks below a checkpoint.

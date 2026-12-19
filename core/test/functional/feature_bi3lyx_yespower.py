@@ -11,7 +11,13 @@ Checks:
 - after the fork a block that only has SHA-256d proof of work is rejected ("high-hash"),
   while the same kind of block is accepted before the fork;
 - restart and -reindex reload the yespower chain;
-- RPCs that show the target work for yespower blocks.
+- RPCs that show the target work for yespower blocks;
+- finality: once the chain is YESPOWER_FINALITY_DEPTH blocks past the fork, a block replacing a
+  SHA-256d block (below the fork) is refused ("bad-fork-prior-to-yespower"); before that it is
+  accepted as a side branch;
+- checkpoints (-testcheckpoint, regtest only): a block contradicting a checkpoint is refused
+  ("checkpoint-mismatch"), and so is any fork below a known checkpoint
+  ("bad-fork-prior-to-checkpoint").
 """
 from test_framework.blocktools import (
     add_witness_commitment,
@@ -26,6 +32,7 @@ from test_framework.util import (
 )
 
 FORK = 120
+FINALITY_DEPTH = 10
 
 
 class YespowerTest(BitcoinTestFramework):
@@ -57,6 +64,15 @@ class YespowerTest(BitcoinTestFramework):
             assert_equal(result, None)
             assert_equal(node.getbestblockhash(), block.hash_hex)
         raise AssertionError("no SHA-256d-only block found in 40 tries")
+
+    def fork_block(self, node, height):
+        """A SHA-256d block replacing the block at `height` (built on the active block at height - 1)."""
+        parent = node.getblockheader(node.getblockhash(height - 1))
+        self.fork_counter = getattr(self, "fork_counter", 0) + 1  # each test block is distinct
+        block = create_block(int(parent["hash"], 16), create_coinbase(height, extra_output_script=b"\x51"),
+                             ntime=parent["time"] + self.fork_counter)
+        block.solve()
+        return block
 
     def run_test(self):
         node0, node1 = self.nodes
@@ -92,9 +108,26 @@ class YespowerTest(BitcoinTestFramework):
             peer.wait_for_disconnect()
         assert_equal(node1.getbestblockhash(), node0.getbestblockhash())
 
+        self.log.info("Before the finality depth, a fork below the fork height is still a valid side branch")
+        assert node0.getblockcount() < FORK + FINALITY_DEPTH
+        side = self.fork_block(node0, FORK - 5)
+        assert_equal(node0.submitblock(side.serialize().hex()), "inconclusive")
+        side_tip = next(t for t in node0.getchaintips() if t["hash"] == side.hash_hex)
+        assert side_tip["status"] in ("valid-headers", "valid-fork"), side_tip
+
         self.log.info("The node mines yespower blocks")
         self.generatetoaddress(node0, 15, addr)
         assert node0.getblockcount() >= FORK + 14
+
+        self.log.info("Past the finality depth, a block replacing a SHA-256d block is refused")
+        assert node0.getblockcount() >= FORK + FINALITY_DEPTH
+        for height in (FORK - 1, FORK - 5, 50):
+            late = self.fork_block(node0, height)
+            assert_equal(node0.submitblock(late.serialize().hex()), "bad-fork-prior-to-yespower")
+        # The side branch accepted earlier can no longer be extended either.
+        ext = create_block(side.hash_int, create_coinbase(FORK - 4), ntime=side.nTime + 1)
+        ext.solve()
+        assert_equal(node0.submitblock(ext.serialize().hex()), "bad-fork-prior-to-yespower")
         info = node0.getdeploymentinfo()["deployments"]["yespower"]
         assert_equal(info["active"], True)
         assert_equal(node1.getbestblockhash(), node0.getbestblockhash())
@@ -116,6 +149,25 @@ class YespowerTest(BitcoinTestFramework):
         assert_equal(node1.getbestblockhash(), tip)
         node0.verifychain(4, 0)
         node1.verifychain(4, 0)
+
+        self.log.info("Checkpoints: a contradicting block and forks below a known checkpoint are refused")
+        # Checkpoint above the fork height, so that the finality rule (heights below the fork) does not
+        # apply and the checkpoint rules are checked on their own. The checkpoint rules run before the
+        # yespower check, so SHA-256d-solved test blocks reach them.
+        cp_height = FORK + 5
+        cp_hash = node1.getblockhash(cp_height)
+        self.restart_node(1, extra_args=self.extra_args[1] + [f"-testcheckpoint={cp_height}@{cp_hash}"])
+        assert_equal(node1.getbestblockhash(), tip)
+        bad_cp = self.fork_block(node1, cp_height)
+        assert_equal(node1.submitblock(bad_cp.serialize().hex()), "checkpoint-mismatch")
+        below = self.fork_block(node1, FORK + 2)
+        assert_equal(node1.submitblock(below.serialize().hex()), "bad-fork-prior-to-checkpoint")
+        above = self.fork_block(node1, cp_height + 5)
+        # Above the checkpoint the block is only judged on its proof of work: yespower may or may not
+        # accept a SHA-256d-solved block, but the checkpoint rules do not refuse it.
+        assert node1.submitblock(above.serialize().hex()) in ("inconclusive", "high-hash")
+        self.restart_node(1, extra_args=self.extra_args[1])
+        assert_equal(node1.getbestblockhash(), tip)
 
         self.log.info("Mining continues after restart")
         self.connect_nodes(0, 1)

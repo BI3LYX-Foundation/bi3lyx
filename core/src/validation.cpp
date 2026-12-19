@@ -4123,6 +4123,31 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     if (block.nBits != GetNextWorkRequired(pindexPrev, &block, consensusParams))
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-diffbits", "incorrect proof of work");
 
+    // Checkpoints (doc/yespower.md). Headers already in the block index never reach this point, so a
+    // header below the last known checkpoint can only start or extend a fork of the checkpointed chain.
+    if (const auto it{consensusParams.checkpoints.find(nHeight)};
+        it != consensusParams.checkpoints.end() && block.GetHash() != it->second) {
+        return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "checkpoint-mismatch", strprintf("block at height %d does not match the checkpoint", nHeight));
+    }
+    for (auto it{consensusParams.checkpoints.rbegin()}; it != consensusParams.checkpoints.rend(); ++it) {
+        if (chainman.m_blockman.LookupBlockIndex(it->second)) {
+            if (nHeight < it->first) {
+                return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-fork-prior-to-checkpoint", strprintf("fork at height %d below checkpoint %d", nHeight, it->first));
+            }
+            break;
+        }
+    }
+
+    // yespower finality (doc/yespower.md): once the active chain is YESPOWER_FINALITY_DEPTH blocks past
+    // the fork, refuse headers below YespowerHeight. Such a header cannot be on the active chain (known
+    // headers return before this point), so it would start a chain replacing SHA-256d blocks.
+    if (consensusParams.YespowerHeight != std::numeric_limits<int>::max() && nHeight < consensusParams.YespowerHeight) {
+        const CBlockIndex* tip{chainman.ActiveChain().Tip()};
+        if (tip && tip->nHeight >= consensusParams.YespowerHeight + Consensus::Params::YESPOWER_FINALITY_DEPTH) {
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-fork-prior-to-yespower", strprintf("fork at height %d replaces a block mined before the yespower fork", nHeight));
+        }
+    }
+
     // Check timestamp against prev
     if (block.GetBlockTime() <= pindexPrev->GetMedianTimePast())
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "time-too-old", "block's timestamp is too early");

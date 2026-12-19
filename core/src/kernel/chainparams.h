@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -157,6 +158,8 @@ public:
         DeploymentOptions dep_opts{};
         bool fastprune{false};
         bool enforce_bip94{false};
+        /** Checkpoints (height -> block hash), from -testcheckpoint (test-only). */
+        std::map<int, uint256> checkpoints{};
     };
 
     struct MainNetOptions {

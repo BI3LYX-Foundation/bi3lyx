@@ -120,6 +120,16 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     if (auto value = args.GetBoolArg("-fastprune")) options.fastprune = *value;
     if (HasTestOption(args, "bip94")) options.enforce_bip94 = true;
 
+    for (const std::string& arg : args.GetArgs("-testcheckpoint")) {
+        const auto found{arg.find('@')};
+        const auto height{found == std::string::npos ? std::nullopt : ToIntegral<int32_t>(arg.substr(0, found))};
+        const auto hash{found == std::string::npos ? std::nullopt : uint256::FromHex(arg.substr(found + 1))};
+        if (!height || *height < 0 || !hash) {
+            throw std::runtime_error(strprintf("Invalid format (%s) for -testcheckpoint=height@blockhash.", arg));
+        }
+        options.checkpoints[*height] = *hash;
+    }
+
     HandleDeploymentArgs(args, options.dep_opts);
 }
 

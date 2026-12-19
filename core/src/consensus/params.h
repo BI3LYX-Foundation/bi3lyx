@@ -146,6 +146,13 @@ struct Params {
     uint32_t nYespowerInitialBits{0};
     int64_t nYespowerHalfLife{0};
     bool IsYespower(int height) const { return height >= YespowerHeight; }
+    /** Once the active chain is this many blocks past YespowerHeight, headers below YespowerHeight
+     *  (that is, any chain replacing a SHA-256d block) are refused: the cheap SHA-256d history cannot
+     *  be rewritten by SHA-256d hardware after the fork (doc/yespower.md). */
+    static constexpr int YESPOWER_FINALITY_DEPTH{10};
+    /** Known block hashes (height -> hash). A header at a listed height must have that hash, and
+     *  once a listed block is in the block index no header below it is accepted. */
+    std::map<int, uint256> checkpoints;
     /** Minimum block version and the height from which it is enforced. */
     int32_t nMinimumBlockVersion{0};
     int nMinimumBlockVersionHeight{0};

@@ -173,6 +173,12 @@ public:
         consensus.SegwitHeight = 1;
         consensus.BI3QSHeight = 990; // fixed: not overridable on mainnet
         consensus.YespowerHeight = 1800; // yespower proof of work from block 1800 (doc/yespower.md); not overridable
+        // Checkpoints (doc/yespower.md): blocks mined with SHA-256d at a low difficulty, protected from
+        // rewrites by SHA-256d hardware for nodes that sync from scratch.
+        consensus.checkpoints = {
+            {1000, uint256{"000000026cd387554e027a05ec24e99d99fb9ea6d00f7caf634efd4e484df900"}},
+            {1450, uint256{"00000001fcf416f27bd166a21d655033627c6cb516cc02e171529f4dc7b29c92"}},
+        };
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
@@ -591,6 +597,7 @@ public:
         m_assumed_chain_state_size = 0;
 
         ApplyDeploymentOptions(opts.dep_opts);
+        consensus.checkpoints = opts.checkpoints;
 
         genesis = CreateGenesisBlock(1296688602, 2, 0x207fffff, 1, 50 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();

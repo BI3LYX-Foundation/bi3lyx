@@ -16,6 +16,10 @@ integration changes.
   a 12-hour half-life.
 - Every node, wallet and miner must run 1.3.0 or newer before block 1800. Older
   versions stop following the network at that block.
+- The SHA-256d history cannot be rewritten by SHA-256d hardware after the fork:
+  once a node is 10 blocks past block 1800 it refuses chains that replace a block
+  below 1800, and checkpoints at blocks 1000 and 1450 protect nodes that
+  synchronise from scratch.
 - yespower 1.0.1 from Openwall is vendored unmodified (signature verified).
 - `getblocktemplate` returns `powalgorithm` ("sha256d" or "yespower");
   `getdeploymentinfo` lists the buried deployment `yespower` (height 1800).
