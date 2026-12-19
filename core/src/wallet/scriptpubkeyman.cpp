@@ -1309,7 +1309,9 @@ std::optional<std::pair<uint32_t, bool>> DescriptorScriptPubKeyMan::GetBIP44Acco
     const std::string descriptor{m_wallet_descriptor.descriptor->ToString()};
     const size_t path_start{descriptor.find('/')};
     const size_t path_end{descriptor.find("/*", path_start)};
-    if (path_start == std::string::npos || path_end == std::string::npos) return std::nullopt;
+    // A descriptor such as tr(xpub/*) has "/*" right at the first '/': there is no account path, and
+    // path_end - path_start - 1 would wrap around to a huge length (read past the string, crash on send).
+    if (path_start == std::string::npos || path_end == std::string::npos || path_end <= path_start) return std::nullopt;
 
     std::string_view path{descriptor.data() + path_start + 1, path_end - path_start - 1};
     std::array<std::string_view, 4> components;

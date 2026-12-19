@@ -21,6 +21,11 @@ integration changes.
 - BI3-QS descriptors keep a look-ahead of 100 keys instead of 1,000 (each key
   caches a 1,312-byte ML-DSA-44 public key), which keeps wallets light on
   modest computers.
+- Wallet: a BI3-QS setup interrupted part way (application closed, computer
+  stopped) no longer stops the wallet with an assertion when it is unlocked
+  later; the wallet repairs itself and creates its post-quantum addresses.
+- Wallet: sending from a wallet that holds a descriptor without an account path
+  (for example an imported tr(xpub/*)) no longer crashes the node.
 - The Qt wallet uses the BI3LYX logo instead of the Bitcoin one.
 - No consensus change: 1.2.0 and 1.2.1 nodes follow the same chain.
 
