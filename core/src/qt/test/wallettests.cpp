@@ -42,6 +42,9 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <univalue.h>
+#include <QMessageBox>
+#include <QComboBox>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QObject>
@@ -459,6 +462,92 @@ void TestGUI(interfaces::Node& node)
     TestGUIWatchOnly(node, test);
 }
 
+
+//! Click the real "Create" button of the receive tab with the post-quantum (BI3-QS) address type,
+//! as a user does: on a wallet without BI3-QS, and on a wallet whose BI3-QS setup was interrupted
+//! (descriptors present, external one not active: "Descriptor already exists" before 1.2.1).
+static void TestBI3QSReceive(interfaces::Node& node, TestChain100Setup& test, bool interrupted)
+{
+    WalletContext& context = *node.walletLoader().context();
+    const std::string name{interrupted ? "bi3qs-interrupted" : "bi3qs-new"};
+    auto wallet = std::make_shared<CWallet>(node.context()->chain.get(), name, CreateMockableWalletDatabase());
+    {
+        LOCK(wallet->cs_wallet);
+        wallet->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+        wallet->SetupDescriptorScriptPubKeyMans();
+        wallet->SetLastBlockProcessed(105, WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip()->GetBlockHash()));
+    }
+    AddWallet(context, wallet);
+    if (interrupted) {
+        UniValue params(UniValue::VARR);
+        params.push_back("bi3qs");
+        node.executeRpc("createwalletdescriptor", params, "/wallet/" + name);
+        auto* spkm = wallet->GetScriptPubKeyMan(OutputType::BI3QS, /*internal=*/false);
+        QVERIFY(spkm);
+        wallet->DeactivateScriptPubKeyMan(spkm->GetID(), OutputType::BI3QS, /*internal=*/false);
+        QVERIFY(!wallet->GetScriptPubKeyMan(OutputType::BI3QS, /*internal=*/false));
+    }
+
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    MiniGUI mini_gui(node, platformStyle.get());
+    WalletModel walletModel(interfaces::MakeWallet(context, wallet), *mini_gui.clientModel, platformStyle.get());
+    QVERIFY(!walletModel.wallet().bi3qsEnabled());
+
+    ReceiveCoinsDialog receiveCoinsDialog(platformStyle.get());
+    receiveCoinsDialog.setModel(&walletModel);
+    QComboBox* addressType = receiveCoinsDialog.findChild<QComboBox*>("addressType");
+    const int index = addressType->findData(int(OutputType::BI3QS));
+    QVERIFY(index >= 0);
+    addressType->setCurrentIndex(index);
+
+    // Answer "Yes" to the confirmation and record any error message box.
+    QStringList seen;
+    QTimer clicker;
+    QObject::connect(&clicker, &QTimer::timeout, [&seen]() {
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            auto* box = qobject_cast<QMessageBox*>(widget);
+            if (!box || !box->isVisible()) continue;
+            seen << box->text();
+            if (QAbstractButton* yes = box->button(QMessageBox::Yes)) yes->click();
+            else if (QAbstractButton* ok = box->button(QMessageBox::Ok)) ok->click();
+        }
+    });
+    clicker.start(20);
+
+    receiveCoinsDialog.findChild<QPushButton*>("receiveButton")->click();
+    clicker.stop();
+
+    QString address;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* dialog = qobject_cast<ReceiveRequestDialog*>(widget)) {
+            address = dialog->findChild<QLabel*>("address_content")->text();
+            dialog->close();
+        }
+    }
+    for (const QString& text : seen) {
+        QVERIFY2(!text.contains("Impossible"), qPrintable(text));
+        QVERIFY2(!text.contains("Could not"), qPrintable(text));
+    }
+    QVERIFY2(address.startsWith("bi3t1z"), qPrintable("address: " + address + " messages: " + seen.join(" | ")));
+    QVERIFY(walletModel.wallet().bi3qsEnabled());
+    QVERIFY(wallet->GetScriptPubKeyMan(OutputType::BI3QS, /*internal=*/true));
+    RemoveWallet(context, wallet, /*load_on_start=*/std::nullopt);
+}
+
+static void TestBI3QSReceiveAll(interfaces::Node& node)
+{
+    TestChain100Setup test;
+    for (int i = 0; i < 5; ++i) {
+        test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    }
+    auto wallet_loader = interfaces::MakeWalletLoader(*test.m_node.chain, *Assert(test.m_node.args));
+    test.m_node.wallet_loader = wallet_loader.get();
+    node.setContext(&test.m_node);
+    wallet_loader->registerRpcs();
+    TestBI3QSReceive(node, test, /*interrupted=*/false);
+    TestBI3QSReceive(node, test, /*interrupted=*/true);
+}
+
 } // namespace
 
 void WalletTests::monetaryUnitTests()
@@ -654,4 +743,9 @@ void WalletTests::bip39NormalizesUnicodePassphrase()
 void WalletTests::walletTests()
 {
     TestGUI(m_node);
+}
+
+void WalletTests::bi3qsReceiveButton()
+{
+    TestBI3QSReceiveAll(m_node);
 }

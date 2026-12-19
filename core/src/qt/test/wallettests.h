@@ -30,6 +30,7 @@ private Q_SLOTS:
     void bip39DerivesPublishedSeedVector();
     void bip39NormalizesUnicodePassphrase();
     void walletTests();
+    void bi3qsReceiveButton();
 };
 
 #endif // BITCOIN_QT_TEST_WALLETTESTS_H

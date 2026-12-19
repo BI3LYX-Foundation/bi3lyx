@@ -1132,6 +1132,10 @@ bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int siz
     if (!m_wallet_descriptor.descriptor->IsRange()) {
         new_range_end = 1;
     }
+    // An earlier top-up may have stopped part way (for example a BI3-QS descriptor whose cache was only
+    // partly written, topped up while the wallet was locked): never move the range end below the keys
+    // already expanded, or the range and the cache index disagree.
+    new_range_end = std::max(new_range_end, m_max_cached_index + 1);
 
     FlatSigningProvider provider;
     provider.keys = GetKeys();
@@ -1143,7 +1147,15 @@ bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int siz
         DescriptorCache temp_cache;
         // Maybe we have a cached xpub and we can expand from the cache first
         if (!m_wallet_descriptor.descriptor->ExpandFromCache(i, m_wallet_descriptor.cache, scripts_temp, out_keys)) {
-            if (!m_wallet_descriptor.descriptor->Expand(i, provider, scripts_temp, out_keys, &temp_cache)) return false;
+            if (!m_wallet_descriptor.descriptor->Expand(i, provider, scripts_temp, out_keys, &temp_cache)) {
+                // Keep what was expanded so far consistent: range end = first index not expanded.
+                if (m_max_cached_index + 1 > m_wallet_descriptor.GetEnd()) {
+                    SetRangeEnd(m_max_cached_index + 1);
+                    batch.WriteDescriptor(GetID(), m_wallet_descriptor);
+                }
+                m_storage.TopUpCallback(new_spks, this);
+                return false;
+            }
         }
         // Add all of the scriptPubKeys to the scriptPubKey set
         new_spks.insert(scripts_temp.begin(), scripts_temp.end());
