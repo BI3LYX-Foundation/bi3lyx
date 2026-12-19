@@ -381,7 +381,7 @@ func TestRunMinerBootstrapOnceRequiresSingleThread(t *testing.T) {
 func TestFindNonceUsesTargetWithoutSubmitting(t *testing.T) {
 	header := [80]byte{}
 	target := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
-	nonce, err := findNonce(context.Background(), header, target, 1, &strings.Builder{})
+	nonce, err := findNonce(context.Background(), powSHA256d, header, target, 1, &strings.Builder{})
 	if err != nil {
 		t.Fatal(err)
 	}

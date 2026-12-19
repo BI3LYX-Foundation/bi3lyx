@@ -4,6 +4,14 @@ This is an experimental, solo CPU miner for BI3LYX Mainnet. It is designed to
 stay within one or two CPU threads; it does not use a pool, GPU, or external
 mining service. It never starts automatically.
 
+## Proof of work: yespower from block 1800
+
+From block 1800, BI3LYX blocks are mined with yespower (CPU-friendly; see
+`core/doc/yespower.md`). The miner reads the algorithm from Core's block template
+(`powalgorithm`), so it needs **BI3LYX Core 1.3.0 or newer**; with an older Core it
+mines SHA-256d blocks that the network rejects after block 1800. Each thread uses
+about 8 MiB of memory.
+
 ## Requirements
 
 - Debian 13 (amd64), BI3LYX Core running locally, and a BI3LYX Mainnet SegWit

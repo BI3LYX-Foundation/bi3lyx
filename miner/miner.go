@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -163,6 +164,7 @@ type blockTemplate struct {
 	CurTime                  uint32                `json:"curtime"`
 	DefaultWitnessCommitment string                `json:"default_witness_commitment"`
 	Height                   int64                 `json:"height"`
+	PowAlgorithm             string                `json:"powalgorithm"`
 	PreviousBlockHash        string                `json:"previousblockhash"`
 	Target                   string                `json:"target"`
 	Transactions             []templateTransaction `json:"transactions"`
@@ -242,13 +244,20 @@ func runMinerWithNonceLimit(ctx context.Context, rpc *rpcClient, payoutAddress s
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Mining height %d with %d CPU thread(s)\n", template.Height, threads)
+		algorithm := template.PowAlgorithm
+		if algorithm == "" {
+			algorithm = powSHA256d
+		}
+		if _, err := powHash(algorithm, header[:]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Mining height %d (%s) with %d CPU thread(s)\n", template.Height, algorithm, threads)
 		var nonce uint32
 		if bootstrapOnce {
-			nonce, err = findNonceWithLimit(ctx, header, target, threads, out, nonceLimit)
+			nonce, err = findNonceWithLimit(ctx, algorithm, header, target, threads, out, nonceLimit)
 		} else {
 			workCtx, cancel := context.WithTimeout(ctx, templatePollInterval)
-			nonce, err = findNonceWithLimit(workCtx, header, target, threads, out, nonceLimit)
+			nonce, err = findNonceWithLimit(workCtx, algorithm, header, target, threads, out, nonceLimit)
 			cancel()
 			if errors.Is(err, context.DeadlineExceeded) {
 				continue
@@ -269,7 +278,11 @@ func runMinerWithNonceLimit(ctx context.Context, rpc *rpcClient, payoutAddress s
 			return err
 		}
 		binary.LittleEndian.PutUint32(header[76:80], nonce)
-		if !hashMeetsTarget(doubleSHA256(header[:]), target) {
+		finalHash, err := powHash(algorithm, header[:])
+		if err != nil {
+			return err
+		}
+		if !hashMeetsTarget(finalHash, target) {
 			return errors.New("internal error: refusing to submit a block whose proof of work misses the template target")
 		}
 		block := serializeBlock(header, transactions)
@@ -296,11 +309,11 @@ func runMinerWithNonceLimit(ctx context.Context, rpc *rpcClient, payoutAddress s
 	}
 }
 
-func findNonce(ctx context.Context, header [80]byte, target *big.Int, threads int, out io.Writer) (uint32, error) {
-	return findNonceWithLimit(ctx, header, target, threads, out, math.MaxUint32)
+func findNonce(ctx context.Context, algorithm string, header [80]byte, target *big.Int, threads int, out io.Writer) (uint32, error) {
+	return findNonceWithLimit(ctx, algorithm, header, target, threads, out, math.MaxUint32)
 }
 
-func findNonceWithLimit(ctx context.Context, header [80]byte, target *big.Int, threads int, out io.Writer, nonceLimit uint64) (uint32, error) {
+func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, target *big.Int, threads int, out io.Writer, nonceLimit uint64) (uint32, error) {
 	if nonceLimit > math.MaxUint32 {
 		return 0, errors.New("nonce limit exceeds the 32-bit block header nonce space")
 	}
@@ -313,13 +326,19 @@ func findNonceWithLimit(ctx context.Context, header [80]byte, target *big.Int, t
 		workers.Add(1)
 		go func(start int) {
 			defer workers.Done()
+			// yespower keeps an 8 MiB work area per OS thread: keep each worker on one thread.
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
 			workerHeader := header
 			for nonce := uint64(start); nonce <= nonceLimit; nonce += uint64(threads) {
 				if workCtx.Err() != nil {
 					return
 				}
 				binary.LittleEndian.PutUint32(workerHeader[76:80], uint32(nonce))
-				hash := doubleSHA256(workerHeader[:])
+				hash, err := powHash(algorithm, workerHeader[:])
+				if err != nil {
+					return
+				}
 				if hashMeetsTarget(hash, target) {
 					select {
 					case found <- uint32(nonce):
