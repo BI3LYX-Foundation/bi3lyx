@@ -43,6 +43,7 @@
 #include <QAction>
 #include <QApplication>
 #include <univalue.h>
+#include <rpc/server.h>
 #include <QMessageBox>
 #include <QComboBox>
 #include <QCheckBox>
@@ -544,6 +545,8 @@ static void TestBI3QSReceiveAll(interfaces::Node& node)
     test.m_node.wallet_loader = wallet_loader.get();
     node.setContext(&test.m_node);
     wallet_loader->registerRpcs();
+    // The real application finishes RPC warm-up before the main window is shown.
+    SetRPCWarmupFinished();
     TestBI3QSReceive(node, test, /*interrupted=*/false);
     TestBI3QSReceive(node, test, /*interrupted=*/true);
 }
