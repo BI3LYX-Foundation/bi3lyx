@@ -34,8 +34,10 @@ enum BuriedDeployment : int16_t {
     DEPLOYMENT_SEGWIT,
     // BI3-QS hybrid post-quantum witness v2 (doc/bi3-qs.md): fixed activation height.
     DEPLOYMENT_BI3QS,
+    // yespower proof of work (doc/yespower.md): fixed activation height.
+    DEPLOYMENT_YESPOWER,
 };
-constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_BI3QS; }
+constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_YESPOWER; }
 
 enum DeploymentPos : uint16_t {
     DEPLOYMENT_TESTDUMMY,
@@ -135,6 +137,15 @@ struct Params {
      *  ASERT rules. A zero height disables the re-anchor. */
     uint64_t nASERTReanchorHeight{0};
     int64_t nASERTReanchorHalfLife{0};
+    /** yespower proof of work (doc/yespower.md). From YespowerHeight on, a block's proof of work is
+     *  yespower (crypto/yespower_bi3lyx.h) of its 80-byte header instead of SHA-256d; the block id stays
+     *  SHA-256d. Block YespowerHeight has nYespowerInitialBits; later blocks use ASERT anchored at it
+     *  with nYespowerHalfLife, capped at yespowerPowLimit. INT_MAX = never. */
+    int YespowerHeight{std::numeric_limits<int>::max()};
+    uint256 yespowerPowLimit;
+    uint32_t nYespowerInitialBits{0};
+    int64_t nYespowerHalfLife{0};
+    bool IsYespower(int height) const { return height >= YespowerHeight; }
     /** Minimum block version and the height from which it is enforced. */
     int32_t nMinimumBlockVersion{0};
     int nMinimumBlockVersionHeight{0};
@@ -176,6 +187,8 @@ struct Params {
             return SegwitHeight;
         case DEPLOYMENT_BI3QS:
             return BI3QSHeight;
+        case DEPLOYMENT_YESPOWER:
+            return YespowerHeight;
         } // no default case, so the compiler can warn about missing cases
         return std::numeric_limits<int>::max();
     }

@@ -1429,8 +1429,11 @@ std::vector<RPCResult> ScriptPubKeyDoc() {
 
 uint256 GetTarget(const CBlockIndex& blockindex, const uint256 pow_limit)
 {
-    arith_uint256 target{*CHECK_NONFATAL(DeriveTarget(blockindex.nBits, pow_limit))};
-    return ArithToUint256(target);
+    // yespower blocks (doc/yespower.md) have targets above the SHA-256d powLimit: they were checked against
+    // yespowerPowLimit when accepted, so only decode them here.
+    auto target{DeriveTarget(blockindex.nBits, pow_limit)};
+    if (!target) target = DeriveTarget(blockindex.nBits, uint256{"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"});
+    return ArithToUint256(*CHECK_NONFATAL(target));
 }
 
 std::vector<RPCResult> ElideGroup(std::vector<RPCResult> fields, std::string summary)

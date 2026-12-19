@@ -200,6 +200,8 @@ private:
         /** Same values for the optional ASERT re-anchor (Consensus::Params::nASERTReanchorHeight). */
         std::optional<uint32_t> reanchor_bits;
         std::optional<uint32_t> reanchor_parent_time;
+        /** Time of the parent of the first yespower block (Consensus::Params::YespowerHeight). */
+        std::optional<uint32_t> yespower_parent_time;
     };
 
     /** Clear out all download state that might be in progress (freeing any used

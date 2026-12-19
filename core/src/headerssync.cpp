@@ -60,6 +60,13 @@ HeadersSyncState::HeadersSyncState(NodeId id,
 
 void HeadersSyncState::InitializeASERTAnchorState(ASERTAnchorState& state) const
 {
+    const int yespower_height{m_consensus_params.YespowerHeight};
+    if (yespower_height != std::numeric_limits<int>::max() && yespower_height > 0 &&
+        m_chain_start.nHeight >= yespower_height - 1) {
+        const CBlockIndex* yespower_parent{m_chain_start.GetAncestor(yespower_height - 1)};
+        if (yespower_parent) state.yespower_parent_time = yespower_parent->nTime;
+    }
+
     if (m_consensus_params.nASERTHalfLife <= 0 || m_consensus_params.nASERTAnchorHeight == 0) return;
 
     if (m_consensus_params.nASERTAnchorHeight > std::numeric_limits<int>::max()) return;
@@ -91,6 +98,21 @@ void HeadersSyncState::InitializeASERTAnchorState(ASERTAnchorState& state) const
 bool HeadersSyncState::ValidateDifficultyTransition(const CBlockHeader& header, const int64_t height,
                                                    const uint32_t previous_bits, ASERTAnchorState& state) const
 {
+    const int yespower_height{m_consensus_params.YespowerHeight};
+    if (yespower_height != std::numeric_limits<int>::max() && height >= yespower_height) {
+        // yespower segment: same rule as GetNextWorkRequired.
+        if (height == yespower_height || m_consensus_params.nYespowerHalfLife <= 0) {
+            return header.nBits == m_consensus_params.nYespowerInitialBits;
+        }
+        if (!state.yespower_parent_time || yespower_height <= 0) return false;
+        const auto required{CalculateASERTWorkRequired(static_cast<uint64_t>(height), header.nTime,
+                                                       m_consensus_params.nYespowerInitialBits, *state.yespower_parent_time,
+                                                       static_cast<uint64_t>(yespower_height),
+                                                       m_consensus_params.nYespowerHalfLife,
+                                                       m_consensus_params.yespowerPowLimit, m_consensus_params)};
+        return required && header.nBits == *required;
+    }
+
     if (m_consensus_params.nASERTHalfLife <= 0) {
         return PermittedDifficultyTransition(m_consensus_params, height, previous_bits, header.nBits);
     }
@@ -128,6 +150,10 @@ bool HeadersSyncState::ValidateDifficultyTransition(const CBlockHeader& header, 
 void HeadersSyncState::UpdateASERTAnchorState(const CBlockHeader& header, const int64_t height,
                                              ASERTAnchorState& state) const
 {
+    if (m_consensus_params.YespowerHeight != std::numeric_limits<int>::max() &&
+        height == static_cast<int64_t>(m_consensus_params.YespowerHeight) - 1) {
+        state.yespower_parent_time = header.nTime;
+    }
     if (m_consensus_params.nASERTHalfLife <= 0) return;
     if (m_consensus_params.nASERTAnchorHeight == 0 ||
         m_consensus_params.nASERTAnchorHeight > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) return;

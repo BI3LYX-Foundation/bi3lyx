@@ -89,6 +89,9 @@ void CChainParams::ApplyDeploymentOptions(const DeploymentOptions& opts)
         case Consensus::BuriedDeployment::DEPLOYMENT_BI3QS:
             consensus.BI3QSHeight = int{height};
             break;
+        case Consensus::BuriedDeployment::DEPLOYMENT_YESPOWER:
+            consensus.YespowerHeight = int{height};
+            break;
         case Consensus::BuriedDeployment::DEPLOYMENT_HEIGHTINCB:
             consensus.BIP34Height = int{height};
             break;
@@ -146,6 +149,12 @@ public:
         // ASERT restarts from that block with a 12-hour half-life. Earlier blocks keep the rules above.
         consensus.nASERTReanchorHeight = 1500;
         consensus.nASERTReanchorHalfLife = 12 * 60 * 60;
+        // yespower proof of work (doc/yespower.md). The first yespower block has a target sized for about
+        // 1,000 yespower hashes per second (one block per 10 minutes); ASERT anchored at it follows with a
+        // 12-hour half-life. yespowerPowLimit is the largest limit the ASERT arithmetic allows (< 2^239).
+        consensus.yespowerPowLimit = uint256{"00007fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
+        consensus.nYespowerInitialBits = 0x1e1bf647;
+        consensus.nYespowerHalfLife = 12 * 60 * 60;
         consensus.nMinimumBlockVersion = 4;
         consensus.nMinimumBlockVersionHeight = 1;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
@@ -163,6 +172,7 @@ public:
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
         consensus.BI3QSHeight = 990; // fixed: not overridable on mainnet
+        consensus.YespowerHeight = 1800; // yespower proof of work from block 1800 (doc/yespower.md); not overridable
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
@@ -551,6 +561,10 @@ public:
         consensus.BI3QSHeight = 0; // Always active unless overridden (-testactivationheight=bi3qs@N)
         consensus.MinBIP9WarningHeight = 0;
         consensus.powLimit = uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
+        // yespower: off unless -testactivationheight=yespower@N; fixed easy target (no ASERT) on regtest.
+        consensus.yespowerPowLimit = uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
+        consensus.nYespowerInitialBits = 0x207fffff;
+        consensus.nYespowerHalfLife = 0;
         consensus.nPowTargetTimespan = 24 * 60 * 60; // one day
         consensus.nPowTargetSpacing = 10 * 60;
         consensus.fPowAllowMinDifficultyBlocks = true;

@@ -31,6 +31,8 @@ std::string DeploymentName(Consensus::BuriedDeployment dep)
         return "segwit";
     case Consensus::DEPLOYMENT_BI3QS:
         return "bi3qs";
+    case Consensus::DEPLOYMENT_YESPOWER:
+        return "yespower";
     } // no default case, so the compiler can warn about missing cases
     return "";
 }
@@ -49,6 +51,8 @@ std::optional<Consensus::BuriedDeployment> GetBuriedDeployment(const std::string
         return Consensus::BuriedDeployment::DEPLOYMENT_CSV;
     } else if (name == "bi3qs") {
         return Consensus::BuriedDeployment::DEPLOYMENT_BI3QS;
+    } else if (name == "yespower") {
+        return Consensus::BuriedDeployment::DEPLOYMENT_YESPOWER;
     }
     return std::nullopt;
 }

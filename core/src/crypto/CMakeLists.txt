@@ -6,6 +6,7 @@ add_library(bitcoin_crypto STATIC EXCLUDE_FROM_ALL
   $<$<NOT:$<STREQUAL:${CMAKE_SYSTEM_NAME},Generic>>:aes.cpp>
   chacha20.cpp
   mldsa44.cpp
+  yespower_bi3lyx.cpp
   chacha20poly1305.cpp
   hex_base.cpp
   hkdf_sha256_32.cpp
@@ -39,10 +40,18 @@ add_library(bitcoin_mldsa44 STATIC EXCLUDE_FROM_ALL
 )
 set_target_properties(bitcoin_mldsa44 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 
+# yespower 1.0.1 (Openwall, BSD-style license) for the BI3LYX proof of work. See src/crypto/yespower/README.md.
+add_library(bitcoin_yespower STATIC EXCLUDE_FROM_ALL
+  yespower/yespower-opt.c
+  yespower/sha256.c
+)
+set_target_properties(bitcoin_yespower PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+
 target_link_libraries(bitcoin_crypto
   PRIVATE
     core_interface
     bitcoin_mldsa44
+    bitcoin_yespower
 )
 
 if(HAVE_SSE41)

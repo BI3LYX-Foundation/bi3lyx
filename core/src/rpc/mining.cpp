@@ -275,7 +275,8 @@ static bool GenerateBlock(ChainstateManager& chainman, CBlock&& block, uint64_t&
     block_out.reset();
     block.hashMerkleRoot = BlockMerkleRoot(block);
 
-    while (max_tries > 0 && block.nNonce < std::numeric_limits<uint32_t>::max() && !CheckProofOfWork(block.GetHash(), block.nBits, chainman.GetConsensus()) && !chainman.m_interrupt) {
+    const int height{WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(block.hashPrevBlock)->nHeight + 1)};
+    while (max_tries > 0 && block.nNonce < std::numeric_limits<uint32_t>::max() && !CheckBlockProofOfWork(block, height, chainman.GetConsensus()) && !chainman.m_interrupt) {
         ++block.nNonce;
         --max_tries;
     }
@@ -832,6 +833,7 @@ static RPCMethod getblocktemplate()
                 {RPCResult::Type::NUM_TIME, "curtime", "current timestamp in " + UNIX_EPOCH_TIME + ". Adjusted for the proposed BIP94 timewarp rule."},
                 {RPCResult::Type::STR, "bits", "compressed target of next block"},
                 {RPCResult::Type::NUM, "height", "The height of the next block"},
+                {RPCResult::Type::STR, "powalgorithm", "Proof of work of the next block: \"sha256d\", or \"yespower\" (yespower 1.0, N=2048, r=32, personalization \"BI3LYX\", over the 80-byte header)"},
                 {RPCResult::Type::STR, "bi3lyxbootstrap_payout", /*optional=*/true, "Payout address authorized for the one-time BI3LYX Genesis bootstrap"},
                 {RPCResult::Type::STR_HEX, "signet_challenge", /*optional=*/true, "Only on signet"},
                 {RPCResult::Type::STR_HEX, "default_witness_commitment", /*optional=*/true, "a valid witness commitment for the unmodified block template"},
@@ -1183,6 +1185,7 @@ static RPCMethod getblocktemplate()
     result.pushKV("curtime", block.GetBlockTime());
     result.pushKV("bits", strprintf("%08x", block.nBits));
     result.pushKV("height", pindexPrev->nHeight + 1);
+    result.pushKV("powalgorithm", consensusParams.IsYespower(pindexPrev->nHeight + 1) ? "yespower" : "sha256d");
 
     if (consensusParams.signet_blocks) {
         result.pushKV("signet_challenge", HexStr(consensusParams.signet_challenge));

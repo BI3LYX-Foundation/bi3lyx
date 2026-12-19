@@ -7,16 +7,36 @@
 
 #include <arith_uint256.h>
 #include <chain.h>
+#include <crypto/yespower_bi3lyx.h>
 #include <primitives/block.h>
+#include <streams.h>
+#include <sync.h>
 #include <uint256.h>
 #include <util/check.h>
 
 #include <limits>
+#include <map>
 
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
 {
     assert(pindexLast != nullptr);
     unsigned int nProofOfWorkLimit = UintToArith256(params.powLimit).GetCompact();
+
+    if (params.YespowerHeight != std::numeric_limits<int>::max() && pindexLast->nHeight >= 0 &&
+        params.IsYespower(pindexLast->nHeight + 1)) {
+        // yespower segment (doc/yespower.md): fixed bits for the first yespower block, then ASERT anchored
+        // at it, with its own half-life and proof-of-work limit.
+        const int height{pindexLast->nHeight + 1};
+        // A zero half-life keeps the initial bits (regtest).
+        if (height == params.YespowerHeight || params.nYespowerHalfLife <= 0) return params.nYespowerInitialBits;
+        if (!pblock || params.YespowerHeight <= 0) return 0;
+        const CBlockIndex* anchor{pindexLast->GetAncestor(params.YespowerHeight)};
+        if (!anchor || !anchor->pprev) return 0;
+        const auto required{CalculateASERTWorkRequired(static_cast<uint64_t>(height), pblock->nTime, anchor->nBits,
+                                                        anchor->pprev->nTime, static_cast<uint64_t>(params.YespowerHeight),
+                                                        params.nYespowerHalfLife, params.yespowerPowLimit, params)};
+        return required.value_or(0);
+    }
 
     if (params.nASERTHalfLife > 0) {
         if (params.nASERTAnchorHeight == 0 || pindexLast->nHeight < 0) return 0;
@@ -92,16 +112,25 @@ std::optional<uint32_t> CalculateASERTWorkRequired(const uint64_t height, const 
                                                     const uint64_t anchor_height, const int64_t half_life,
                                                     const Consensus::Params& params)
 {
+    return CalculateASERTWorkRequired(height, time, anchor_bits, anchor_parent_time, anchor_height, half_life,
+                                      params.powLimit, params);
+}
+
+std::optional<uint32_t> CalculateASERTWorkRequired(const uint64_t height, const uint32_t time,
+                                                    const uint32_t anchor_bits, const uint32_t anchor_parent_time,
+                                                    const uint64_t anchor_height, const int64_t half_life,
+                                                    const uint256& pow_limit_param, const Consensus::Params& params)
+{
     if (half_life <= 0 || params.nPowTargetSpacing <= 0 ||
         anchor_height == 0 ||
         height < anchor_height) {
         return std::nullopt;
     }
 
-    const auto anchor_target{DeriveTarget(anchor_bits, params.powLimit)};
+    const auto anchor_target{DeriveTarget(anchor_bits, pow_limit_param)};
     if (!anchor_target) return std::nullopt;
 
-    const arith_uint256 pow_limit{UintToArith256(params.powLimit)};
+    const arith_uint256 pow_limit{UintToArith256(pow_limit_param)};
     if ((pow_limit >> 239) != 0) return std::nullopt;
 
     const int64_t time_diff{int64_t{time} - int64_t{anchor_parent_time}};
@@ -261,7 +290,12 @@ std::optional<arith_uint256> DeriveTarget(unsigned int nBits, const uint256 pow_
 
 bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Params& params)
 {
-    auto bnTarget{DeriveTarget(nBits, params.powLimit)};
+    return CheckProofOfWork(hash, nBits, params.powLimit);
+}
+
+bool CheckProofOfWork(uint256 hash, unsigned int nBits, const uint256& pow_limit)
+{
+    auto bnTarget{DeriveTarget(nBits, pow_limit)};
     if (!bnTarget) return false;
 
     // Check proof of work matches claimed amount
@@ -269,4 +303,63 @@ bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Par
         return false;
 
     return true;
+}
+
+namespace {
+Mutex g_yespower_cache_mutex;
+//! yespower costs milliseconds and 8 MiB per thread, and a header is checked several times on its way
+//! (headers message, header acceptance, block acceptance): remember recent results by block id.
+std::map<uint256, uint256> g_yespower_cache GUARDED_BY(g_yespower_cache_mutex);
+constexpr size_t YESPOWER_CACHE_SIZE{8192};
+} // namespace
+
+std::optional<uint256> GetYespowerPoWHash(const CBlockHeader& header)
+{
+    const uint256 id{header.GetHash()};
+    {
+        LOCK(g_yespower_cache_mutex);
+        const auto it{g_yespower_cache.find(id)};
+        if (it != g_yespower_cache.end()) return it->second;
+    }
+    DataStream stream;
+    stream << header;
+    Assume(stream.size() == 80);
+    uint256 pow_hash;
+    if (!YespowerHashBI3LYX(std::span{stream}, pow_hash)) return std::nullopt;
+    LOCK(g_yespower_cache_mutex);
+    if (g_yespower_cache.size() >= YESPOWER_CACHE_SIZE) g_yespower_cache.clear();
+    g_yespower_cache.emplace(id, pow_hash);
+    return pow_hash;
+}
+
+static bool CheckYespowerProofOfWork(const CBlockHeader& header, const Consensus::Params& params)
+{
+    if (EnableFuzzDeterminism()) return (header.GetHash().data()[31] & 0x80) == 0;
+    // Reject an impossible target before spending a yespower computation on it.
+    if (!DeriveTarget(header.nBits, params.yespowerPowLimit)) return false;
+    const auto pow_hash{GetYespowerPoWHash(header)};
+    return pow_hash && CheckProofOfWork(*pow_hash, header.nBits, params.yespowerPowLimit);
+}
+
+bool CheckBlockProofOfWork(const CBlockHeader& header, const int height, const Consensus::Params& params)
+{
+    if (params.IsYespower(height)) return CheckYespowerProofOfWork(header, params);
+    return CheckProofOfWork(header.GetHash(), header.nBits, params);
+}
+
+bool CheckStoredProofOfWork(const uint256& block_hash, unsigned int nBits, std::optional<int> height,
+                            const Consensus::Params& params)
+{
+    if (params.YespowerHeight != std::numeric_limits<int>::max() && (!height || params.IsYespower(*height))) {
+        if (DeriveTarget(nBits, params.yespowerPowLimit)) return true;
+    }
+    if (height && params.IsYespower(*height)) return false;
+    return CheckProofOfWork(block_hash, nBits, params);
+}
+
+bool CheckBlockProofOfWorkAnyAlgorithm(const CBlockHeader& header, const Consensus::Params& params)
+{
+    if (CheckProofOfWork(header.GetHash(), header.nBits, params)) return true;
+    if (params.YespowerHeight == std::numeric_limits<int>::max()) return false;
+    return CheckYespowerProofOfWork(header, params);
 }

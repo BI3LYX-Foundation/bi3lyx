@@ -3861,7 +3861,9 @@ void ChainstateManager::ReceivedBlockTransactions(const CBlock& block, CBlockInd
 static bool CheckBlockHeader(const CBlockHeader& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
 {
     // Check proof of work matches claimed amount
-    if (fCheckPOW && !CheckProofOfWork(block.GetHash(), block.nBits, consensusParams))
+    // The height is not known here: accept either algorithm; the one matching the height is enforced in
+    // AcceptBlockHeader (doc/yespower.md).
+    if (fCheckPOW && !CheckBlockProofOfWorkAnyAlgorithm(block, consensusParams))
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "proof of work failed");
 
     return true;
@@ -4054,7 +4056,7 @@ void ChainstateManager::GenerateCoinbaseCommitment(CBlock& block, const CBlockIn
 bool HasValidProofOfWork(std::span<const CBlockHeader> headers, const Consensus::Params& consensusParams)
 {
     return std::ranges::all_of(headers,
-                               [&](const auto& header) { return CheckProofOfWork(header.GetHash(), header.nBits, consensusParams); });
+                               [&](const auto& header) { return CheckBlockProofOfWorkAnyAlgorithm(header, consensusParams); });
 }
 
 bool IsBlockMutated(const CBlock& block, bool check_witness_root)
@@ -4258,6 +4260,11 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
         if (!ContextualCheckBlockHeader(block, state, *this, pindexPrev)) {
             LogDebug(BCLog::VALIDATION, "%s: Consensus::ContextualCheckBlockHeader: %s, %s\n", __func__, hash.ToString(), state.ToString());
             return false;
+        }
+        // Proof of work with the algorithm of this height: SHA-256d, or yespower from YespowerHeight on.
+        if (!CheckBlockProofOfWork(block, pindexPrev->nHeight + 1, GetConsensus())) {
+            LogDebug(BCLog::VALIDATION, "%s: proof of work does not match the algorithm of height %d: %s\n", __func__, pindexPrev->nHeight + 1, hash.ToString());
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "proof of work failed for the algorithm of this height");
         }
     }
     if (!min_pow_checked) {

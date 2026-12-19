@@ -44,9 +44,36 @@ std::optional<uint32_t> CalculateASERTWorkRequired(uint64_t height, uint32_t tim
                                                     uint64_t anchor_height, int64_t half_life,
                                                     const Consensus::Params& params);
 
+/** ASERT with an explicit anchor, half-life and proof-of-work limit, used for the yespower segment. */
+std::optional<uint32_t> CalculateASERTWorkRequired(uint64_t height, uint32_t time,
+                                                    uint32_t anchor_bits, uint32_t anchor_parent_time,
+                                                    uint64_t anchor_height, int64_t half_life,
+                                                    const uint256& pow_limit, const Consensus::Params& params);
+
 /** Check whether a block hash satisfies the proof-of-work requirement specified by nBits */
 bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params&);
 bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Params&);
+/** Same as CheckProofOfWork with an explicit proof-of-work limit. */
+bool CheckProofOfWork(uint256 hash, unsigned int nBits, const uint256& pow_limit);
+
+/** yespower hash of the 80-byte header (crypto/yespower_bi3lyx.h), cached by block id.
+ *  Returns nullopt if it could not be computed. */
+std::optional<uint256> GetYespowerPoWHash(const CBlockHeader& header);
+
+/** Proof of work of a header at a known height: SHA-256d below consensus.YespowerHeight,
+ *  yespower from it on. */
+bool CheckBlockProofOfWork(const CBlockHeader& header, int height, const Consensus::Params& params);
+
+/** Context-free proof-of-work check, for headers whose height is not known yet: true if the header
+ *  satisfies its nBits with SHA-256d (within powLimit) or with yespower (within yespowerPowLimit).
+ *  The algorithm matching the height is enforced later by CheckBlockProofOfWork. */
+bool CheckBlockProofOfWorkAnyAlgorithm(const CBlockHeader& header, const Consensus::Params& params);
+
+/** Cheap sanity check for headers read back from our own disk, which were fully checked when accepted:
+ *  SHA-256d proof of work, or (yespower enabled, height unknown or >= YespowerHeight) a valid target
+ *  within yespowerPowLimit, without recomputing yespower. */
+bool CheckStoredProofOfWork(const uint256& block_hash, unsigned int nBits, std::optional<int> height,
+                            const Consensus::Params& params);
 
 /**
  * Return false if the proof-of-work requirement specified by new_nbits at a
