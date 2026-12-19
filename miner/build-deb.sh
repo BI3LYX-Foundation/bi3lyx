@@ -32,7 +32,8 @@ CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
 install -m 0755 bi3lyx-miner-gui "$STAGING/usr/bin/bi3lyx-miner-gui"
 install -m 0644 bi3lyx-miner.desktop "$STAGING/usr/share/applications/bi3lyx-miner.desktop"
 install -m 0644 README.md "$STAGING/usr/share/doc/bi3lyx-miner/README.md"
-install -m 0644 ../../COPYING "$STAGING/usr/share/doc/bi3lyx-miner/copyright"
+{ cat ../core/COPYING; printf '\n\n'; cat yespower/LICENSE; } >"$STAGING/usr/share/doc/bi3lyx-miner/copyright"
+chmod 0644 "$STAGING/usr/share/doc/bi3lyx-miner/copyright"
 
 cat >"$STAGING/DEBIAN/control" <<EOF
 Package: bi3lyx-miner
