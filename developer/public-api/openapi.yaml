@@ -1,0 +1,541 @@
+openapi: 3.1.0
+info:
+  title: BI3LYX Public API
+  version: 1.0.0
+  summary: Read-only BI3LYX Mainnet data and signed-transaction broadcast.
+  description: |
+    The public HTTP API served by https://bi3lyx.com. It exposes BI3LYX Mainnet
+    data read from the official nodes (explorer, address history, UTXOs, fee
+    estimate, site status) and accepts already-signed transactions for broadcast.
+
+    The API never receives private keys, seeds or passwords and cannot sign
+    anything. Build and sign transactions on your side, then broadcast the raw hex.
+
+    **Conventions**
+    - All responses are JSON. Amounts suffixed `Sats` are integers in satoshis
+      (1 BI3 = 100,000,000 sats). A few explorer fields are in BI3 (noted).
+    - Timestamps named `timestamp` are Unix seconds; `updatedAt` is Unix milliseconds;
+      `generatedAt` is ISO 8601.
+    - Query parameters are strict: an unknown parameter for a given `type` returns 400.
+    - Errors return a JSON object with an `error` field.
+
+    **Rate limits** (per client IP, fixed 60-second window)
+    - `/api/explorer` and `/api/status` share one budget: 30 requests per minute per IP,
+      240 per minute for all clients together. At most 8 explorer requests run at once;
+      beyond that the API answers 503 "Explorer is busy".
+    - `/api/wallet`: 60 requests per minute per IP, 600 per minute for all clients.
+    - On 429 or 503, wait a few seconds and retry with backoff. Explorer and status
+      answers are cached for 5 seconds.
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: BI3LYX
+    url: https://bi3lyx.com
+servers:
+  - url: https://bi3lyx.com/api
+    description: BI3LYX Mainnet (production)
+tags:
+  - name: Explorer
+    description: Blocks, transactions, addresses, mempool and statistics.
+  - name: Wallet
+    description: Balances, UTXOs and history for a set of addresses; fee estimate; broadcast.
+  - name: Status
+    description: Website and explorer health.
+
+paths:
+  /explorer:
+    get:
+      tags: [Explorer]
+      operationId: explorerQuery
+      summary: Explorer query, selected by `type`
+      description: |
+        One endpoint, selected with the `type` query parameter. Allowed parameters per type:
+
+        | type | parameters | returns |
+        |---|---|---|
+        | `overview` (default) | none | `Overview` |
+        | `block` | exactly one of `height`, `hash` | `Block` (from the node) |
+        | `transaction` | `txid` | `RecentTransaction` (recent blocks only) |
+        | `index-status` | none | `IndexStatus` |
+        | `blocks` | `before` (optional), `limit` 1–100 (default 20) | array of `IndexedBlockSummary`, newest first |
+        | `indexed-block` | exactly one of `height`, `hash` | `IndexedBlock` |
+        | `indexed-transaction` | `txid` | `IndexedTransaction` |
+        | `address` | `address`, `limit` 1–100 (default 50), `offset` 0–1,000,000 | `AddressHistory` |
+        | `mempool` | none | `Mempool` |
+        | `stats` | `days` 1–99 or 365 (default 30) | array of `DailyStats` |
+        | `mining-rewards` | `days` 1–99 or 365 (default 30) | array of `MiningReward` |
+
+        `blocks` pagination: pass the lowest height you received as `before` to get older blocks.
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [overview, block, transaction, index-status, blocks, indexed-block, indexed-transaction, address, mempool, stats, mining-rewards]
+            default: overview
+        - name: height
+          in: query
+          description: Block height (types `block`, `indexed-block`).
+          schema: { type: integer, minimum: 0 }
+        - name: hash
+          in: query
+          description: Block hash, 64 hex characters (types `block`, `indexed-block`).
+          schema: { $ref: "#/components/schemas/Hash" }
+        - name: txid
+          in: query
+          description: Transaction ID, 64 hex characters (types `transaction`, `indexed-transaction`).
+          schema: { $ref: "#/components/schemas/Hash" }
+        - name: address
+          in: query
+          description: BI3 Mainnet address, bech32 (`bi31…`) or Base58 (type `address`).
+          schema: { type: string }
+        - name: before
+          in: query
+          description: Return blocks strictly below this height (type `blocks`).
+          schema: { type: integer, minimum: 0 }
+        - name: limit
+          in: query
+          description: Page size (types `blocks`, `address`).
+          schema: { type: integer, minimum: 1, maximum: 100 }
+        - name: offset
+          in: query
+          description: History offset (type `address`).
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+        - name: days
+          in: query
+          description: Statistics window in days, 1–99 or 365 (types `stats`, `mining-rewards`).
+          schema: { type: integer, default: 30 }
+      responses:
+        "200":
+          description: Result for the requested `type`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Overview"
+                  - $ref: "#/components/schemas/Block"
+                  - $ref: "#/components/schemas/RecentTransaction"
+                  - $ref: "#/components/schemas/IndexStatus"
+                  - type: array
+                    items: { $ref: "#/components/schemas/IndexedBlockSummary" }
+                  - $ref: "#/components/schemas/IndexedBlock"
+                  - $ref: "#/components/schemas/IndexedTransaction"
+                  - $ref: "#/components/schemas/AddressHistory"
+                  - $ref: "#/components/schemas/Mempool"
+                  - type: array
+                    items: { $ref: "#/components/schemas/DailyStats" }
+                  - type: array
+                    items: { $ref: "#/components/schemas/MiningReward" }
+              examples:
+                overview:
+                  externalValue: https://bi3lyx.com/api/explorer?type=overview
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /wallet:
+    get:
+      tags: [Wallet]
+      operationId: walletQuery
+      summary: Wallet query, selected by `type`
+      description: |
+        | type | parameters | returns |
+        |---|---|---|
+        | `status` (default) | none | `WalletStatus` |
+        | `fee` | `target` 1–1008 blocks (default 2) | `FeeEstimate` |
+        | `wallet` | `addresses` (comma-separated, up to 50) or `address`; `limit` 1–100 (default 50); `offset` | `WalletView` |
+        | `tx` | `txid` | `WalletTransaction` |
+
+        For `wallet`, `limit` and `offset` page the history; `utxos` always lists every
+        unspent output of the requested addresses. Out-of-range `target`, `limit` or
+        `offset` values are clamped to the allowed range.
+      parameters:
+        - name: type
+          in: query
+          schema: { type: string, enum: [status, fee, wallet, tx], default: status }
+        - name: target
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1008, default: 2 }
+        - name: addresses
+          in: query
+          description: Comma-separated BI3 Mainnet addresses (max 50, duplicates ignored).
+          schema: { type: string }
+        - name: address
+          in: query
+          description: Single address; used when `addresses` is absent.
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+        - name: txid
+          in: query
+          schema: { $ref: "#/components/schemas/Hash" }
+      responses:
+        "200":
+          description: Result for the requested `type`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/WalletStatus"
+                  - $ref: "#/components/schemas/FeeEstimate"
+                  - $ref: "#/components/schemas/WalletView"
+                  - $ref: "#/components/schemas/WalletTransaction"
+        "400": { $ref: "#/components/responses/WalletBadRequest" }
+        "429": { $ref: "#/components/responses/WalletRateLimited" }
+        "503": { $ref: "#/components/responses/WalletNodeUnavailable" }
+    post:
+      tags: [Wallet]
+      operationId: broadcastTransaction
+      summary: Broadcast a signed transaction
+      description: |
+        Submits a fully signed raw transaction to the BI3LYX Mainnet node. The node first
+        checks it with `testmempoolaccept`, then relays it with `sendrawtransaction`.
+        Maximum body size: 2 MiB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, rawTx]
+              properties:
+                action: { type: string, const: broadcast }
+                rawTx:
+                  type: string
+                  description: Signed transaction, hexadecimal (even length, 40 to 2,000,000 characters).
+                  pattern: "^[0-9a-fA-F]+$"
+      responses:
+        "200":
+          description: Accepted by the node.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [txid]
+                properties:
+                  txid: { $ref: "#/components/schemas/Hash" }
+        "400": { $ref: "#/components/responses/WalletBadRequest" }
+        "413":
+          description: Body larger than 2 MiB.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WalletError" }
+        "429": { $ref: "#/components/responses/WalletRateLimited" }
+        "503": { $ref: "#/components/responses/WalletNodeUnavailable" }
+
+  /status:
+    get:
+      tags: [Status]
+      operationId: siteStatus
+      summary: Website, explorer and download availability
+      parameters:
+        - name: locale
+          in: query
+          description: Language of the `message` fields.
+          schema: { type: string, enum: [fr, en, ar, zh-CN, ru, fa, es], default: en }
+      responses:
+        "200":
+          description: Current status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SiteStatus" }
+        "400":
+          description: Unsupported locale.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+components:
+  responses:
+    BadRequest:
+      description: Invalid or unsupported query, e.g. "Invalid block height." or "Unsupported explorer query."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Block or transaction not found.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: "Rate limit exceeded; retry shortly."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: Explorer busy or node temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    WalletBadRequest:
+      description: |
+        Error codes: `unsupported_query`, `unsupported_action`, `invalid_json`, `invalid_body`,
+        `missing_addresses`, `too_many_addresses`, `invalid_address`, `missing_txid`,
+        `invalid_txid`, `tx_not_found`, `invalid_transaction_hex`, and broadcast rejections
+        from the node (for example `already_known`, `fee_too_low`, `inputs_spent`,
+        `invalid_signature`, `invalid_transaction`, `rejected`).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/WalletError" }
+    WalletRateLimited:
+      description: "`rate_limited`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/WalletError" }
+    WalletNodeUnavailable:
+      description: "`node_unavailable` or `node_error`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/WalletError" }
+
+  schemas:
+    Hash:
+      type: string
+      pattern: "^[0-9a-fA-F]{64}$"
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: Human-readable message. }
+    WalletError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: Machine-readable code. }
+
+    TxRef:
+      type: object
+      properties:
+        txid: { $ref: "#/components/schemas/Hash" }
+        isCoinbase: { type: boolean }
+    Block:
+      type: object
+      description: Block read from the node. `coinbaseReward` is in BI3.
+      properties:
+        height: { type: integer }
+        hash: { $ref: "#/components/schemas/Hash" }
+        timestamp: { type: integer }
+        sizeBytes: { type: integer }
+        difficulty: { type: number }
+        coinbaseReward: { type: number, description: BI3 }
+        transactionCount: { type: integer }
+        transactionsTruncated: { type: boolean }
+        transactions:
+          type: array
+          items: { $ref: "#/components/schemas/TxRef" }
+    Overview:
+      type: object
+      properties:
+        height: { type: integer }
+        bestBlockHash: { $ref: "#/components/schemas/Hash" }
+        difficulty: { type: number }
+        peerCount: { type: integer }
+        blocks:
+          type: array
+          description: Latest blocks, newest first.
+          items: { $ref: "#/components/schemas/Block" }
+    RecentTransaction:
+      type: object
+      description: Transaction located in the recent-block window of the node. Use `indexed-transaction` for any height.
+      additionalProperties: true
+    IndexStatus:
+      type: object
+      properties:
+        chain: { type: string, example: main }
+        chainHeight: { type: integer }
+        indexedHeight: { type: integer }
+        bestBlockHash: { $ref: "#/components/schemas/Hash" }
+        initialBlockDownload: { type: boolean }
+        peerCount: { type: integer }
+        networkHashps: { type: number, description: Estimated network hash rate, hashes per second. }
+        updatedAt: { type: integer }
+        tip:
+          type: object
+          properties:
+            height: { type: integer }
+            hash: { $ref: "#/components/schemas/Hash" }
+        mempoolSize: { type: integer }
+    IndexedBlockSummary:
+      type: object
+      properties:
+        height: { type: integer }
+        hash: { $ref: "#/components/schemas/Hash" }
+        previousHash: { $ref: "#/components/schemas/Hash" }
+        timestamp: { type: integer }
+        sizeBytes: { type: integer }
+        difficulty: { type: number }
+        coinbaseRewardSats: { type: integer }
+        transactionCount: { type: integer }
+    IndexedBlock:
+      allOf:
+        - $ref: "#/components/schemas/IndexedBlockSummary"
+        - type: object
+          properties:
+            transactionsTruncated: { type: boolean }
+            transactions:
+              type: array
+              items:
+                type: object
+                properties:
+                  txid: { $ref: "#/components/schemas/Hash" }
+                  position: { type: integer }
+                  isCoinbase: { type: boolean }
+    IndexedTransaction:
+      type: object
+      properties:
+        txid: { $ref: "#/components/schemas/Hash" }
+        height: { type: integer }
+        position: { type: integer }
+        timestamp: { type: integer }
+        confirmations: { type: integer }
+        transaction:
+          type: object
+          description: Decoded transaction as returned by the node (`getrawtransaction` verbose). Output `value` is in BI3.
+          additionalProperties: true
+    AddressHistory:
+      type: object
+      properties:
+        address: { type: string }
+        total_received_sats: { type: integer }
+        total_sent_sats: { type: integer }
+        transaction_count: { type: integer }
+        balance_sats: { type: integer }
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              txid: { $ref: "#/components/schemas/Hash" }
+              block_height: { type: integer }
+              received_sats: { type: integer }
+              sent_sats: { type: integer }
+              position: { type: integer }
+        hasMore: { type: boolean }
+        offset: { type: integer }
+    Mempool:
+      type: object
+      properties:
+        size: { type: integer }
+        updatedAt: { type: integer }
+        transactions:
+          type: array
+          items: { type: object, additionalProperties: true }
+    DailyStats:
+      type: object
+      properties:
+        day: { type: string, format: date }
+        blocks: { type: integer }
+        transactions: { type: integer }
+        average_difficulty: { type: number }
+        coinbase_reward_sats: { type: integer }
+    MiningReward:
+      type: object
+      properties:
+        address: { type: string }
+        reward_sats: { type: integer }
+        blocks_mined: { type: integer }
+
+    WalletStatus:
+      type: object
+      properties:
+        network: { type: string, example: main }
+        height: { type: integer }
+        bestBlockHash: { $ref: "#/components/schemas/Hash" }
+        peerCount: { type: integer }
+        synced: { type: boolean }
+        mempoolSize: { type: integer }
+        feeRateSatVb: { type: number }
+        updatedAt: { type: integer }
+    FeeEstimate:
+      type: object
+      properties:
+        feeRateSatVb: { type: number, description: Suggested fee rate in sat/vB. }
+        targetBlocks: { type: integer }
+    Utxo:
+      type: object
+      properties:
+        address: { type: string }
+        txid: { $ref: "#/components/schemas/Hash" }
+        vout: { type: integer }
+        valueSats: { type: integer }
+        height: { type: integer }
+        confirmations: { type: integer }
+        scriptType:
+          type: string
+          enum: [p2pkh, p2sh, p2wpkh, p2wsh, p2tr, bi3qs, unknown]
+          description: Derived from the address. `bi3qs` is a witness v2 BI3-QS (post-quantum) output.
+    WalletHistoryItem:
+      type: object
+      properties:
+        txid: { $ref: "#/components/schemas/Hash" }
+        direction: { type: string, enum: [received, sent, self] }
+        amountSats: { type: integer }
+        receivedSats: { type: integer }
+        sentSats: { type: integer }
+        feeSats: { type: [integer, "null"] }
+        height: { type: [integer, "null"] }
+        confirmations: { type: integer }
+        timestamp: { type: [integer, "null"] }
+        status: { type: string, enum: [confirmed, pending] }
+    WalletView:
+      type: object
+      properties:
+        addresses: { type: array, items: { type: string } }
+        network: { type: string }
+        height: { type: integer }
+        bestBlockHash: { $ref: "#/components/schemas/Hash" }
+        peerCount: { type: integer }
+        synced: { type: boolean }
+        balanceSats: { type: integer, description: Confirmed balance. }
+        availableSats: { type: integer, description: Confirmed balance minus pending spends. }
+        pendingIncomingSats: { type: integer }
+        pendingOutgoingSats: { type: integer }
+        totalSats: { type: integer }
+        utxos:
+          type: array
+          items: { $ref: "#/components/schemas/Utxo" }
+        history:
+          type: array
+          description: Pending transactions first, then confirmed ones, newest first.
+          items: { $ref: "#/components/schemas/WalletHistoryItem" }
+        hasMore: { type: boolean }
+        usedAddresses: { type: array, items: { type: string } }
+        feeRateSatVb: { type: number }
+    WalletTransaction:
+      type: object
+      properties:
+        txid: { $ref: "#/components/schemas/Hash" }
+        confirmations: { type: integer }
+        blockHeight: { type: [integer, "null"] }
+        blockHash: { type: [string, "null"] }
+        timestamp: { type: [integer, "null"] }
+        feeSats: { type: [integer, "null"] }
+        sizeBytes: { type: [integer, "null"] }
+        inputs: { type: integer }
+        outputs: { type: integer }
+
+    SiteStatus:
+      type: object
+      properties:
+        site: { type: string }
+        status: { type: string }
+        explorer:
+          type: object
+          properties:
+            status: { type: string, enum: [connected, disconnected] }
+            apiConnected: { type: boolean }
+            height: { type: integer }
+            bestBlockHash: { $ref: "#/components/schemas/Hash" }
+            peerCount: { type: integer }
+            message: { type: string }
+        downloads:
+          type: object
+          additionalProperties: true
+        generatedAt: { type: string, format: date-time }
