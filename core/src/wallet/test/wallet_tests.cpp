@@ -164,6 +164,7 @@ BOOST_AUTO_TEST_CASE(old_wallet_restore_refuses_existing_wallet_name)
     std::string preserved_contents;
     std::getline(preserved, preserved_contents);
     BOOST_CHECK_EQUAL(preserved_contents, "existing-test-only");
+    preserved.close(); // Windows cannot delete a file that is still open
 
     fs::remove_all(wallet_dir);
     if (previous_wallet_dir) gArgs.ForceSetArg("-walletdir", *previous_wallet_dir);
