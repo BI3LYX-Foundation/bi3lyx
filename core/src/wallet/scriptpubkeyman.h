@@ -63,6 +63,8 @@ inline constexpr int64_t UNKNOWN_TIME = std::numeric_limits<int64_t>::max();
 
 //! Default for -keypool
 inline constexpr unsigned int DEFAULT_KEYPOOL_SIZE = 1000;
+//! Look-ahead for BI3-QS descriptors (each key carries a 1312-byte ML-DSA-44 public key)
+inline constexpr unsigned int BI3QS_KEYPOOL_SIZE = 100;
 
 struct WalletDestination
 {

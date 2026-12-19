@@ -1118,6 +1118,11 @@ bool DescriptorScriptPubKeyMan::TopUpWithDB(WalletBatch& batch, unsigned int siz
         target_size = size;
     } else {
         target_size = m_keypool_size;
+        // BI3-QS keys are expensive to derive and store (ML-DSA-44 public key cached for each index):
+        // keep a smaller look-ahead so wallets stay light on modest computers.
+        if (m_wallet_descriptor.descriptor->GetOutputType() == OutputType::BI3QS) {
+            target_size = std::min<unsigned int>(target_size, BI3QS_KEYPOOL_SIZE);
+        }
     }
 
     // Calculate the new range_end

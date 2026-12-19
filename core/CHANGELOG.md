@@ -14,6 +14,14 @@ integration changes.
 - A wallet whose BI3-QS setup was interrupted (descriptors present but not
   active, Qt error "Descriptor already exists") is repaired: enabling BI3-QS
   again activates the existing descriptors.
+- Qt: enabling post-quantum addresses runs in the background with a progress
+  window, so the wallet window no longer freezes; any error is shown in a
+  message instead of stopping the application, and each step is written to
+  debug.log.
+- BI3-QS descriptors keep a look-ahead of 100 keys instead of 1,000 (each key
+  caches a 1,312-byte ML-DSA-44 public key), which keeps wallets light on
+  modest computers.
+- The Qt wallet uses the BI3LYX logo instead of the Bitcoin one.
 - No consensus change: 1.2.0 and 1.2.1 nodes follow the same chain.
 
 ## 1.2.0 - 2026-12-18 (mandatory upgrade before block 1500)

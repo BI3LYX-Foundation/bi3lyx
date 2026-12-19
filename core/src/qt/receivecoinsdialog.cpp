@@ -18,13 +18,19 @@
 
 #include <QAction>
 #include <QCursor>
+#include <QEventLoop>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QScrollBar>
 #include <QSettings>
 #include <QTextDocument>
 #include <QUrl>
 
 #include <univalue.h>
+#include <util/log.h>
+
+#include <string>
+#include <thread>
 
 ReceiveCoinsDialog::ReceiveCoinsDialog(const PlatformStyle *_platformStyle, QWidget *parent) :
     QDialog(parent, GUIUtil::dialog_flags),
@@ -164,18 +170,47 @@ bool ReceiveCoinsDialog::enableBI3QS()
 
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if (!ctx.isValid()) return false;
-    try {
-        const QByteArray encoded_name = QUrl::toPercentEncoding(model->getWalletName());
-        UniValue params(UniValue::VARR);
-        params.push_back("bi3qs");
-        model->node().executeRpc("createwalletdescriptor", params, "/wallet/" + std::string(encoded_name.constData(), encoded_name.length()));
-    } catch (const UniValue& e) {
-        QMessageBox::critical(this, windowTitle(), tr("Impossible d'activer les adresses post-quantiques : %1").arg(QString::fromStdString(e.find_value("message").getValStr())));
-        return false;
-    } catch (const std::exception& e) {
-        QMessageBox::critical(this, windowTitle(), tr("Impossible d'activer les adresses post-quantiques : %1").arg(QString::fromStdString(e.what())));
+
+    // Run the setup outside the GUI thread: on a slow or busy computer it can take a while (rescan
+    // from the BI3-QS activation height), and a frozen window gets closed or killed by the user.
+    LogInfo("BI3-QS GUI: enabling post-quantum addresses for wallet %s\n", model->getWalletName().toStdString());
+    QProgressDialog progress(tr("Préparation des adresses post-quantiques…"), QString(), 0, 0, this);
+    progress.setWindowTitle(tr("Activer les adresses post-quantiques"));
+    progress.setWindowModality(Qt::ApplicationModal);
+    progress.setMinimumDuration(0);
+    progress.setCancelButton(nullptr);
+    progress.show();
+
+    const QByteArray encoded_name = QUrl::toPercentEncoding(model->getWalletName());
+    const std::string uri = "/wallet/" + std::string(encoded_name.constData(), encoded_name.length());
+    interfaces::Node& node = model->node();
+    QEventLoop loop;
+    std::string error;
+    std::thread worker([&node, &uri, &error, &loop] {
+        try {
+            UniValue params(UniValue::VARR);
+            params.push_back("bi3qs");
+            node.executeRpc("createwalletdescriptor", params, uri);
+        } catch (const UniValue& e) {
+            error = e.find_value("message").getValStr();
+            if (error.empty()) error = e.write();
+        } catch (const std::exception& e) {
+            error = e.what();
+        } catch (...) {
+            error = "unknown error";
+        }
+        QMetaObject::invokeMethod(&loop, "quit", Qt::QueuedConnection);
+    });
+    loop.exec();
+    worker.join();
+    progress.close();
+
+    if (!error.empty()) {
+        LogInfo("BI3-QS GUI: enabling failed for wallet %s: %s\n", model->getWalletName().toStdString(), error);
+        QMessageBox::critical(this, windowTitle(), tr("Impossible d'activer les adresses post-quantiques : %1").arg(QString::fromStdString(error)));
         return false;
     }
+    LogInfo("BI3-QS GUI: post-quantum addresses enabled for wallet %s\n", model->getWalletName().toStdString());
     return true;
 }
 
@@ -189,7 +224,9 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     /* Generate new receiving address */
     const OutputType address_type = (OutputType)ui->addressType->currentData().toInt();
     if (address_type == OutputType::BI3QS && !model->wallet().bi3qsEnabled() && !enableBI3QS()) return;
+    if (address_type == OutputType::BI3QS) LogInfo("BI3-QS GUI: requesting a new post-quantum receive address\n");
     address = model->getAddressTableModel()->addRow(AddressTableModel::Receive, label, "", address_type);
+    if (address_type == OutputType::BI3QS) LogInfo("BI3-QS GUI: address request finished with status %d\n", int(model->getAddressTableModel()->getEditStatus()));
 
     switch(model->getAddressTableModel()->getEditStatus())
     {
@@ -221,7 +258,10 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     case AddressTableModel::EditStatus::INVALID_ADDRESS:
     case AddressTableModel::EditStatus::DUPLICATE_ADDRESS:
     case AddressTableModel::EditStatus::NO_CHANGES:
-        assert(false);
+        // Not expected for a new receive address; report it instead of aborting the application.
+        LogInfo("Receive: unexpected address table status %d\n", int(model->getAddressTableModel()->getEditStatus()));
+        QMessageBox::critical(this, windowTitle(), tr("Could not generate new %1 address").arg(QString::fromStdString(FormatOutputType(address_type))));
+        break;
     }
     clear();
 }
