@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/btcsuite/btcd/wire"
@@ -60,14 +61,8 @@ func crawlIP(s *dnsseeder, r *result) ([]*wire.NetAddress, *crawlError) {
 	}
 
 	meAddr, youAddr := conn.LocalAddr(), conn.RemoteAddr()
-	me, err := wire.NewNetAddress(meAddr.(*net.TCPAddr), wire.SFNodeNetwork)
-	if err != nil {
-		return nil, &crawlError{"creating local network address", err}
-	}
-	you, err := wire.NewNetAddress(youAddr.(*net.TCPAddr), wire.SFNodeNetwork)
-	if err != nil {
-		return nil, &crawlError{"creating remote network address", err}
-	}
+	me := wire.NewNetAddress(meAddr.(*net.TCPAddr), wire.SFNodeNetwork)
+	you := wire.NewNetAddress(youAddr.(*net.TCPAddr), wire.SFNodeNetwork)
 	msgver := wire.NewMsgVersion(me, you, nounce, 0)
 
 	err = wire.WriteMessage(conn, msgver, s.pver, s.id)
@@ -101,6 +96,10 @@ func crawlIP(s *dnsseeder, r *result) ([]*wire.NetAddress, *crawlError) {
 
 	for c := 0; c < 25; c++ {
 		msg, _, err := wire.ReadMessage(conn, s.pver, s.id)
+		if skippableMessageError(err) {
+			// The payload was consumed; skip messages this crawler does not need.
+			continue
+		}
 		if err != nil {
 			return nil, &crawlError{"reading peer address response", err}
 		}
@@ -128,6 +127,10 @@ func completeHandshake(conn net.Conn, s *dnsseeder, r *result) error {
 
 	for i := 0; i < 25 && (remoteVersion == nil || !receivedVerAck); i++ {
 		msg, _, err := wire.ReadMessage(conn, s.pver, s.id)
+		if skippableMessageError(err) {
+			// The payload was consumed; skip messages this crawler does not need.
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -190,6 +193,10 @@ func verifyGenesisHeader(conn net.Conn, s *dnsseeder) error {
 
 	for i := 0; i < 25; i++ {
 		msg, _, err := wire.ReadMessage(conn, s.pver, s.id)
+		if skippableMessageError(err) {
+			// The payload was consumed; skip messages this crawler does not need.
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -200,7 +207,7 @@ func verifyGenesisHeader(conn net.Conn, s *dnsseeder) error {
 		if len(headers.Headers) != 1 {
 			return errors.New("peer does not have the configured Genesis block in its active chain")
 		}
-		headerHash := headers.Headers[0].BlockSha()
+		headerHash := headers.Headers[0].BlockHash()
 		if !headerHash.IsEqual(s.genesisHash) {
 			return errors.New("peer does not have the configured Genesis block in its active chain")
 		}
@@ -212,3 +219,15 @@ func verifyGenesisHeader(conn net.Conn, s *dnsseeder) error {
 /*
 
  */
+
+// skippableMessageError reports whether a wire.ReadMessage error left the
+// stream aligned on the next message, so the crawler can ignore it: either an
+// unknown command, or a known command (feefilter, sendcmpct, ...) that fails to
+// decode at the crawler's protocol version after its payload was fully read.
+func skippableMessageError(err error) bool {
+	if errors.Is(err, wire.ErrUnknownMessage) {
+		return true
+	}
+	var msgErr *wire.MessageError
+	return errors.As(err, &msgErr) && strings.HasSuffix(msgErr.Func, ".BtcDecode")
+}

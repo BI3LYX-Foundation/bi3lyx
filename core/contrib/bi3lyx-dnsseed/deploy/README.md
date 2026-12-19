@@ -20,7 +20,7 @@ le service avant la levée des blocages Mainnet listés à la fin.
   les connexions sortantes TCP `19333` vers les pairs, et les requêtes DNS
   nécessaires aux seeders configurés. Le service n'écoute pas sur le RPC.
 - Une version Go 1.27.4 et la même architecture Linux cible pour une compilation
-  reproductible. Les dépendances Go sont vendored.
+  reproductible. Les dépendances Go sont fixées par `go.mod` et `go.sum`.
 
 Le nom utilisé par Core pour les services `0x9` est
 `x9.seed.bi3lyx.com`. Le nom sans préfixe service peut aussi recevoir les
@@ -49,10 +49,10 @@ construction de confiance :
 
 ```sh
 go version
-go test -mod=vendor ./...
-go test -race -mod=vendor ./...
+go test ./...
+go test -race ./...
 GOOS=linux GOARCH="$(go env GOARCH)" CGO_ENABLED=0 \
-  go build -mod=vendor -trimpath -o bi3lyx-dnsseed .
+  go build -trimpath -o bi3lyx-dnsseed .
 ```
 
 Le résultat dépend de `GOARCH`; vérifier qu'il correspond à la machine cible

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/miekg/dns"
 )
@@ -100,10 +101,7 @@ func TestDNSRecordsOnlyIncludeBI3LYXServicePeersOnDefaultPort(t *testing.T) {
 		{"1.1.1.1", 19334, wire.ServiceFlag(9)},
 	} {
 		tcpAddr := &net.TCPAddr{IP: net.ParseIP(peer.ip), Port: int(peer.port)}
-		address, err := wire.NewNetAddress(tcpAddr, peer.services)
-		if err != nil {
-			t.Fatal(err)
-		}
+		address := wire.NewNetAddress(tcpAddr, peer.services)
 		key := net.JoinHostPort(peer.ip, strconv.Itoa(int(peer.port)))
 		seeder.theList[key] = &node{na: address, services: peer.services, status: statusCG, dnsType: dnsV4Std}
 	}
@@ -219,7 +217,7 @@ func TestP2PCrawlCompletesHandshakeGenesisAndAddressExchange(t *testing.T) {
 		Bits:       0x1d04d37a,
 		Nonce:      249637893,
 	}
-	genesisHash := header.BlockSha()
+	genesisHash := header.BlockHash()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -253,11 +251,7 @@ func TestP2PCrawlCompletesHandshakeGenesisAndAddressExchange(t *testing.T) {
 			return
 		}
 
-		remoteAddress, err := wire.NewNetAddress(&net.TCPAddr{IP: net.ParseIP("8.8.4.4"), Port: 19333}, wire.ServiceFlag(9))
-		if err != nil {
-			serverResult <- err
-			return
-		}
+		remoteAddress := wire.NewNetAddress(&net.TCPAddr{IP: net.ParseIP("8.8.4.4"), Port: 19333}, wire.ServiceFlag(9))
 		remoteVersion := wire.NewMsgVersion(remoteAddress, remoteAddress, 12345, 100)
 		remoteVersion.Services = wire.ServiceFlag(9)
 		if err := wire.WriteMessage(conn, remoteVersion, seeder.pver, seeder.id); err != nil {
@@ -357,11 +351,7 @@ func TestP2PCrawlRejectsPeersMissingRequiredServices(t *testing.T) {
 			serverResult <- err
 			return
 		}
-		remoteAddress, err := wire.NewNetAddress(&net.TCPAddr{IP: net.ParseIP("8.8.4.4"), Port: 19333}, wire.SFNodeNetwork)
-		if err != nil {
-			serverResult <- err
-			return
-		}
+		remoteAddress := wire.NewNetAddress(&net.TCPAddr{IP: net.ParseIP("8.8.4.4"), Port: 19333}, wire.SFNodeNetwork)
 		remoteVersion := wire.NewMsgVersion(remoteAddress, remoteAddress, 12345, 100)
 		remoteVersion.Services = wire.SFNodeNetwork
 		serverResult <- wire.WriteMessage(conn, remoteVersion, seeder.pver, seeder.id)
@@ -377,7 +367,7 @@ func TestP2PCrawlRejectsPeersMissingRequiredServices(t *testing.T) {
 }
 
 func TestGenesisHeaderVerificationUsesConfiguredHash(t *testing.T) {
-	merkleRoot, err := wire.NewShaHashFromStr("96eafe59f7aea0128eae203b905487eadddaad85b8eb304d41050058cfe886f2")
+	merkleRoot, err := chainhash.NewHashFromStr("96eafe59f7aea0128eae203b905487eadddaad85b8eb304d41050058cfe886f2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,10 +378,10 @@ func TestGenesisHeaderVerificationUsesConfiguredHash(t *testing.T) {
 		Bits:       0x1d04d37a,
 		Nonce:      249637893,
 	}
-	expectedHash := matchingHeader.BlockSha()
+	expectedHash := matchingHeader.BlockHash()
 	differentHeader := matchingHeader
 	differentHeader.Nonce++
-	differentHash := differentHeader.BlockSha()
+	differentHash := differentHeader.BlockHash()
 	if expectedHash.IsEqual(&differentHash) {
 		t.Fatal("test headers unexpectedly have the same hash")
 	}
@@ -447,9 +437,9 @@ func TestGenesisHeaderVerificationUsesConfiguredHash(t *testing.T) {
 	}
 }
 
-func mustHash(t *testing.T, value string) *wire.ShaHash {
+func mustHash(t *testing.T, value string) *chainhash.Hash {
 	t.Helper()
-	hash, err := wire.NewShaHashFromStr(value)
+	hash, err := chainhash.NewHashFromStr(value)
 	if err != nil {
 		t.Fatal(err)
 	}
