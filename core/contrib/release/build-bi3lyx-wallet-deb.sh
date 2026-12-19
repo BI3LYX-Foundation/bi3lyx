@@ -5,7 +5,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 BUILD_DIR=${BUILD_DIR:-"$SOURCE_DIR/build-bi3lyx-wallet-qt"}
 OUTPUT_DIR=${1:-/tmp/bi3lyx-wallet-release}
-VERSION=${VERSION:-1.2.1}
+VERSION=${VERSION:-1.3.0}
 STAGING=$(mktemp -d "${TMPDIR:-/tmp}/bi3lyx-wallet-package.XXXXXX")
 trap 'rm -rf -- "$STAGING"' EXIT
 trap 'exit 1' HUP INT TERM

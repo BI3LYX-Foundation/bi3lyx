@@ -13,6 +13,7 @@
     "default_port": 19333,
     "magic": "b31359a7",
     "dns_seeds": [
+      "seed.bi3lyx.com."
     ]
   },
   "addresses": {

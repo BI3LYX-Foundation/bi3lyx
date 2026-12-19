@@ -38,7 +38,11 @@ glibc 2.38 or newer (Debian 13, Ubuntu 24.04 or later). Official packages are
 listed in the release `SHA256SUMS` file, signed with the BI3LYX release key;
 check both before installing.
 
-BI3LYX Core 1.2.0 is a mandatory upgrade: from block 1500 the network uses
+BI3LYX Core 1.3.0 is a mandatory upgrade: from block 1800 blocks are mined with
+yespower instead of SHA-256d (see `doc/yespower.md`), and older wallets stop
+following the chain at that block.
+
+BI3LYX Core 1.2.0 was a mandatory upgrade: from block 1500 the network uses
 the new ASERT difficulty anchor, and older wallets stop following the chain.
 
 ## Create, receive, and send
