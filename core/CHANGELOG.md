@@ -3,6 +3,29 @@
 This repository is based on Bitcoin Core 32.1.0 and has independent BI3LYX
 integration changes.
 
+## 1.3.0 - 2026-12-19 (mandatory before block 1800)
+
+### Consensus: yespower proof of work from block 1800
+
+- From block 1800 a block's proof of work is yespower 1.0 (N = 2048, r = 32,
+  personalization "BI3LYX") of its 80-byte header instead of SHA-256d. yespower
+  is designed for CPUs (8 MiB of memory per hash) and is inefficient on GPUs;
+  Bitcoin SHA-256d ASICs can no longer mine BI3LYX. The block id stays SHA-256d.
+- Block 1800 has a fixed target sized for about 1,000 yespower hashes per second
+  (one block per 10 minutes); later blocks use ASERT anchored at block 1800 with
+  a 12-hour half-life.
+- Every node, wallet and miner must run 1.3.0 or newer before block 1800. Older
+  versions stop following the network at that block.
+- yespower 1.0.1 from Openwall is vendored unmodified (signature verified).
+- `getblocktemplate` returns `powalgorithm` ("sha256d" or "yespower");
+  `getdeploymentinfo` lists the buried deployment `yespower` (height 1800).
+- Details: `doc/yespower.md`.
+
+### Miner
+
+- BI3LYX Miner 0.2.0 mines SHA-256d before block 1800 and yespower from block
+  1800, following `powalgorithm`. Linux and Windows builds.
+
 ## 1.2.1 - 2026-12-19 (wallet fix, recommended)
 
 ### Wallet
