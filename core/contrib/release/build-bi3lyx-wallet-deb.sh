@@ -43,6 +43,10 @@ DESTDIR="$STAGING" cmake --install "$BUILD_DIR" \
     --prefix /usr --component bitcoin-qt --strip
 install -m 0644 "$SCRIPT_DIR/bi3lyx-wallet.desktop" \
     "$STAGING/usr/share/applications/bi3lyx-wallet.desktop"
+for size in 16 32 64 128 256; do
+    install -D -m 0644 "$SOURCE_DIR/share/pixmaps/bitcoin$size.png" \
+        "$STAGING/usr/share/icons/hicolor/${size}x$size/apps/bi3lyx.png"
+done
 install -m 0644 "$SOURCE_DIR/COPYING" \
     "$STAGING/usr/share/doc/bi3lyx-wallet/copyright"
 install -m 0644 "$SOURCE_DIR/doc/bi3lyx-wallet.md" \

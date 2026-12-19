@@ -5,3 +5,4 @@ Comment=Full-node wallet for the BI3LYX network
 Exec=bi3lyx-qt
 Terminal=false
 Categories=Finance;Network;
+Icon=bi3lyx
