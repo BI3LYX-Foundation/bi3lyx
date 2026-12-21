@@ -320,6 +320,7 @@ func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, 
 	workCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	found := make(chan uint32, 1)
+	hashErr := make(chan error, threads)
 	var hashes atomic.Uint64
 	var workers sync.WaitGroup
 	for worker := 0; worker < threads; worker++ {
@@ -337,6 +338,8 @@ func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, 
 				binary.LittleEndian.PutUint32(workerHeader[76:80], uint32(nonce))
 				hash, err := powHash(algorithm, workerHeader[:])
 				if err != nil {
+					hashErr <- err
+					cancel()
 					return
 				}
 				if hashMeetsTarget(hash, target) {
@@ -364,8 +367,26 @@ func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, 
 		case nonce := <-found:
 			return nonce, nil
 		case <-ctx.Done():
+			// A worker may have solved the block just as the context ended.
+			select {
+			case nonce := <-found:
+				return nonce, nil
+			default:
+			}
 			return 0, ctx.Err()
 		case <-finished:
+			// A worker sends its nonce before it returns, so "all workers finished" can
+			// be ready together with a solved block: never report that as exhausted.
+			select {
+			case nonce := <-found:
+				return nonce, nil
+			default:
+			}
+			select {
+			case err := <-hashErr:
+				return 0, err
+			default:
+			}
 			return 0, errNonceSpaceExhausted
 		case <-ticker.C:
 			elapsed := time.Since(start).Seconds()

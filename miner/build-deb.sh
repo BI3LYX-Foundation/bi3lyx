@@ -3,7 +3,7 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 OUTPUT_DIR=${1:-"$SCRIPT_DIR/dist"}
-VERSION=0.2.0
+VERSION=0.2.1
 STAGING=$(mktemp -d "${TMPDIR:-/tmp}/bi3lyx-miner-package.XXXXXX")
 trap 'rm -rf -- "$STAGING"' EXIT
 trap 'exit 1' HUP INT TERM

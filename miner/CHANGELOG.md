@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.1
+
+- Fix: a solved block could be thrown away. When a worker found a nonce, the
+  "all workers finished" signal could be picked before the found nonce, so the
+  miner reported "Nonce space exhausted", dropped the valid block and asked
+  Core for new work. All platforms and thread counts were affected. The found
+  nonce now always wins, and a hashing error is reported instead of being
+  shown as an exhausted nonce space.
+- Windows: by default, use the same data folder as BI3LYX Core
+  (`%APPDATA%\BI3LYX` if it exists, otherwise `%LOCALAPPDATA%\BI3LYX`)
+  instead of `~/.bi3lyx`, so the miner finds Core's `.cookie` without
+  `--datadir`.
+- Windows zip: ships `README-Windows.md` instead of the Debian README.
+- `build-win64.sh` builds the Windows zip.
+
 ## 0.2.0
 
 - yespower proof of work: from block 1800 BI3LYX blocks are mined with yespower 1.0

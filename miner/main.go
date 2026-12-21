@@ -27,7 +27,7 @@ func main() {
 func run(args []string, out, errOut io.Writer) error {
 	flags := flag.NewFlagSet("bi3lyx-miner", flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	dataDir := flags.String("datadir", "", "BI3LYX Core data directory (defaults to ~/.bi3lyx)")
+	dataDir := flags.String("datadir", "", "BI3LYX Core data directory (defaults to Core's own: ~/.bi3lyx, or %LOCALAPPDATA%\\BI3LYX on Windows)")
 	cookieFile := flags.String("cookie-file", "", "Core RPC cookie path (defaults to <datadir>/.cookie)")
 	rpcURL := flags.String("rpc-url", defaultRPCURL, "local BI3LYX Core RPC URL")
 	address := flags.String("address", "", "BI3LYX Mainnet SegWit payout address")
@@ -43,11 +43,11 @@ func run(args []string, out, errOut io.Writer) error {
 		return errors.New("unexpected positional arguments")
 	}
 	if *dataDir == "" {
-		home, err := os.UserHomeDir()
+		dir, err := defaultDataDir()
 		if err != nil {
-			return fmt.Errorf("resolve home directory: %w", err)
+			return fmt.Errorf("resolve BI3LYX Core data directory: %w", err)
 		}
-		*dataDir = filepath.Join(home, ".bi3lyx")
+		*dataDir = dir
 	}
 	*address = normalizeAddress(*address)
 	if *address == "" {
