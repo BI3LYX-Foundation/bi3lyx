@@ -78,7 +78,7 @@ wallet that holds BI3-QS coins. A fix is planned for a later wallet release; see
 
 ## License
 
-BI3LYX is released under the MIT license; see [`LICENSE`](LICENSE). Code
+BI3LYX is released under the MIT license; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Code
 inherited from Bitcoin Core keeps its MIT license and original notices
 ([`core/COPYING`](core/COPYING)). Third-party folders keep their own
 licenses.

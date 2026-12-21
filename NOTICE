@@ -1,0 +1,11 @@
+BI3LYX
+Copyright (c) 2026 K. Khalyx and the BI3LYX contributors
+
+This license covers the original BI3LYX work in this repository (core
+changes, miner, wallets, developer tools and documentation).
+
+Code inherited from Bitcoin Core remains under its MIT license and original
+copyright notices (core/COPYING). Third-party code keeps its own license and
+notices, including: yespower (core/src/crypto/yespower, miner/yespower),
+ML-DSA-44 (core/src/crypto/mldsa44), secp256k1, leveldb, crc32c, minisketch,
+libmultiprocess and the DNS seeder (core/contrib/bi3lyx-dnsseed, Apache 2.0).
