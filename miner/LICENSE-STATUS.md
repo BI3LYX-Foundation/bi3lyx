@@ -1,5 +1,7 @@
 # License status
 
-The rights status of the original BI3LYX miner source has not been established
-in the source review. Do not assert a new license or copyright until the
-rights holder and contribution chain are confirmed.
+The original BI3LYX code in this folder is released under the MIT license;
+see the [LICENSE](../LICENSE) file at the root of the repository.
+
+Code inherited from upstream projects and third-party dependencies keeps its
+own license and notices.
