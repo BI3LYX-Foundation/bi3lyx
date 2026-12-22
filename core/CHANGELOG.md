@@ -3,7 +3,7 @@
 This repository is based on Bitcoin Core 32.1.0 and has independent BI3LYX
 integration changes.
 
-## 1.3.1 - unreleased (wallet fixes, recommended)
+## 1.3.1 - 2026-12-22 (wallet fixes, recommended)
 
 No consensus change: 1.3.0 and 1.3.1 nodes follow the same chain.
 
