@@ -116,8 +116,10 @@ class DustRelayFeeTest(BitcoinTestFramework):
             (key_to_p2wpkh_script(pubkey),                     "P2WPKH"),
             (script_to_p2wsh_script(CScript([OP_TRUE])),       "P2WSH"),
             (output_key_to_p2tr_script(pubkey[1:]),            "P2TR"),
-            # witness programs for segwitv2+ can be between 2 and 40 bytes
-            (program_to_witness_script(2,  b'\x66' * 2),       "P2?? (future witness version 2)"),
+            # witness v2 is BI3-QS: only 32-byte programs are standard
+            (program_to_witness_script(2,  b'\x66' * 32),      "BI3-QS"),
+            # witness programs for segwitv3+ can be between 2 and 40 bytes
+            (program_to_witness_script(3,  b'\x66' * 2),       "P2?? (future witness version 3)"),
             (program_to_witness_script(16, b'\x77' * 40),      "P2?? (future witness version 16)"),
             # largest possible output script considered standard
             (keys_to_multisig_script([uncompressed_pubkey]*3), "bare multisig (m-of-3)"),

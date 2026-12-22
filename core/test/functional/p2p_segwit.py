@@ -54,6 +54,7 @@ from test_framework.script import (
     OP_0,
     OP_1,
     OP_2,
+    OP_3,
     OP_16,
     OP_2DROP,
     OP_CHECKMULTISIG,
@@ -1365,14 +1366,18 @@ class SegWitTest(BitcoinTestFramework):
         self.generate(self.nodes[0], 1)  # Mine all the transactions
         assert_equal(len(self.nodes[0].getrawmempool()), 0)
 
-        # Finally, verify that version 0 -> version 2 transactions
-        # are standard (33-byte program: 32-byte v2 is BI3-QS)
-        script_pubkey = CScript([CScriptOp(OP_2), witness_hash + b'\x00'])
+        # Version 0 -> version 2 transactions are not standard when the program is not
+        # 32 bytes: that is not a BI3-QS output and anyone can spend it.
         tx2 = CTransaction()
         tx2.vin = [CTxIn(COutPoint(tx.txid_int, 0), b"")]
-        tx2.vout = [CTxOut(tx.vout[0].nValue - 1000, script_pubkey)]
+        tx2.vout = [CTxOut(tx.vout[0].nValue - 1000, CScript([CScriptOp(OP_2), witness_hash + b'\x00']))]
         tx2.wit.vtxinwit.append(CTxInWitness())
         tx2.wit.vtxinwit[0].scriptWitness.stack = [witness_script]
+        test_transaction_acceptance(self.nodes[1], self.std_node, tx2, with_witness=True, accepted=False, reason="bi3qs-bad-program-size")
+
+        # Finally, verify that version 0 -> version 3 transactions are standard.
+        script_pubkey = CScript([CScriptOp(OP_3), witness_hash])
+        tx2.vout = [CTxOut(tx.vout[0].nValue - 1000, script_pubkey)]
         # Gets accepted to both policy-enforcing nodes and others.
         test_transaction_acceptance(self.nodes[0], self.test_node, tx2, with_witness=True, accepted=True)
         test_transaction_acceptance(self.nodes[1], self.std_node, tx2, with_witness=True, accepted=True)
