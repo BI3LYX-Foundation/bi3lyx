@@ -3,6 +3,28 @@
 This repository is based on Bitcoin Core 32.1.0 and has independent BI3LYX
 integration changes.
 
+## 1.3.1 - unreleased (wallet fixes, recommended)
+
+No consensus change: 1.3.0 and 1.3.1 nodes follow the same chain.
+
+### Wallet
+
+- `encryptwallet` now moves BI3-QS (post-quantum) addresses to the new seed, like
+  every other address type. Before, they stayed on the old seed.
+- Enabling BI3-QS rescans from its activation block, so a wallet restored from an
+  older backup shows the BI3-QS coins it already owns.
+- The wallet refuses to send to version 2 addresses that are not 32 bytes long:
+  anyone could spend coins sent to them.
+- `walletprocesspsbt` with `finalize=false` keeps the BI3-QS signature.
+- Watch-only export and `importdescriptors` handle public `bi3qs()` descriptors.
+- `bi3qs_keygen` and `bi3qs_signrawtransaction` are kept out of the GUI console
+  history.
+
+### Relay policy
+
+- Transactions that create a version 2 output that is not 32 bytes long are not
+  relayed (`bi3qs-bad-program-size`). They stay valid in blocks.
+
 ## 1.3.0 - 2026-12-19 (mandatory before block 1800)
 
 ### Consensus: yespower proof of work from block 1800

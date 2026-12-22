@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The BI3LYX developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""BI3-QS wallet fixes from the 2026-12-18 review (BI3LYX Core 1.2.1).
+"""BI3-QS wallet fixes from the 2026-12-18 review (BI3LYX Core 1.3.1).
 
 - encryptwallet moves BI3-QS to the new seed, like the other address types (review item 3);
 - createwalletdescriptor "bi3qs" rescans from activation, so a restored wallet sees its
@@ -67,7 +67,7 @@ class WalletBI3QSFixesTest(BitcoinTestFramework):
                                    for d in old_backup])
         assert all(x["success"] for x in res)
         assert_equal(self.qs_coins(r), [])
-        r.createwalletdescriptor("bi3qs")
+        assert "warnings" not in r.createwalletdescriptor("bi3qs")
         assert_equal(sorted((u["txid"], u["vout"]) for u in self.qs_coins(r)), sorted((u["txid"], u["vout"]) for u in self.qs_coins(w)))
 
         self.log.info("Item 5: walletprocesspsbt with finalize=false keeps the BI3-QS witness")

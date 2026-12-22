@@ -757,7 +757,10 @@ static RPCMethod createwalletdescriptor()
             {
                 {RPCResult::Type::ARR, "descs", "The public descriptors that were added to the wallet",
                     {{RPCResult::Type::STR, "", ""}}
-                }
+                },
+                {RPCResult::Type::ARR, "warnings", /*optional=*/true, "Warning messages, if any, related to searching for existing coins",
+                    {{RPCResult::Type::STR, "", ""}}
+                },
             },
         },
         RPCExamples{
@@ -876,8 +879,17 @@ static RPCMethod createwalletdescriptor()
                 }
             }
             }
-            if (!rescan_block.IsNull()) {
-                pwallet->ScanForWalletTransactions(rescan_block, rescan_height, /*max_height=*/{}, reserver, /*save_progress=*/false);
+            if (rescan_bi3qs) {
+                // The descriptors are saved and usable at this point, so an incomplete rescan is a warning, not an error.
+                const bool scanned{!rescan_block.IsNull() &&
+                    pwallet->ScanForWalletTransactions(rescan_block, rescan_height, /*max_height=*/{}, reserver, /*save_progress=*/false).status == CWallet::ScanResult::SUCCESS};
+                if (!scanned) {
+                    const std::string warning{strprintf("BI3-QS addresses are enabled, but the search for existing BI3-QS coins did not finish. If this wallet already had some, run rescanblockchain %d.", rescan_height)};
+                    pwallet->WalletLogPrintf("%s\n", warning);
+                    UniValue warnings{UniValue::VARR};
+                    warnings.push_back(warning);
+                    PushWarnings(warnings, out);
+                }
             }
             return out;
         }
