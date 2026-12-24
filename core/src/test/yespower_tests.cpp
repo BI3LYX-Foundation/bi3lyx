@@ -20,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -230,6 +231,26 @@ BOOST_AUTO_TEST_CASE(difficulty_transition)
     params.YespowerHeight = std::numeric_limits<int>::max();
     candidate.nTime = chain[fork - 1].nTime + 600;
     BOOST_CHECK_NE(GetNextWorkRequired(&chain[fork - 1], &candidate, params), params.nYespowerInitialBits);
+}
+
+BOOST_AUTO_TEST_CASE(mainnet_checkpoints)
+{
+    const auto params{CreateChainParams(*m_node.args, ChainType::MAIN)->GetConsensus()};
+    // Every SHA-256d block is listed, without a gap: a chain that replaces any of them is refused at the
+    // first block that differs, whatever its length and work.
+    for (int height{1}; height < params.YespowerHeight; ++height) {
+        BOOST_REQUIRE_MESSAGE(params.checkpoints.contains(height), height);
+    }
+    // Their ids meet the SHA-256d limit and are all different.
+    std::set<uint256> hashes;
+    for (const auto& [height, hash] : params.checkpoints) {
+        if (height < params.YespowerHeight) BOOST_CHECK(UintToArith256(hash) <= UintToArith256(params.powLimit));
+        BOOST_CHECK(hashes.insert(hash).second);
+    }
+    BOOST_CHECK(params.checkpoints.at(1000) == uint256{"000000026cd387554e027a05ec24e99d99fb9ea6d00f7caf634efd4e484df900"});
+    BOOST_CHECK(params.checkpoints.at(1450) == uint256{"00000001fcf416f27bd166a21d655033627c6cb516cc02e171529f4dc7b29c92"});
+    BOOST_CHECK_GT(params.checkpoints.rbegin()->first, params.YespowerHeight + Consensus::Params::YESPOWER_FINALITY_DEPTH);
+    BOOST_CHECK(UintToArith256(params.nMinimumChainWork) > 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

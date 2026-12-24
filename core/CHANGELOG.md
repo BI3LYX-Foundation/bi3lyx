@@ -3,6 +3,20 @@
 This repository is based on Bitcoin Core 32.1.0 and has independent BI3LYX
 integration changes.
 
+## 1.3.3 - 2026-12-25 (recommended for new installations)
+
+No consensus change: 1.3.0 to 1.3.3 nodes follow the same chain.
+
+### Node
+
+- Initial synchronisation is stricter: the hashes of all blocks mined before the
+  yespower fork (1 to 1799) and of block 2700 are built in, with a minimum chain
+  work. A new node only follows the existing chain history.
+- At start-up, stored blocks that contradict these hashes are dropped and the node
+  synchronises the right chain again.
+
+Nodes that are already synchronised are not affected and can upgrade when convenient.
+
 ## 1.3.2 - 2026-12-24 (wallet fix, recommended for the Qt wallet)
 
 No consensus change: 1.3.0, 1.3.1 and 1.3.2 nodes follow the same chain.

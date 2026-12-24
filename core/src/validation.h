@@ -1098,6 +1098,11 @@ public:
     /// Ensures a genesis block is in the block tree, possibly writing one to disk.
     [[nodiscard]] bool LoadGenesisBlock();
 
+    /** Invalidate stored blocks that contradict Consensus::Params::checkpoints, and the blocks built on
+     *  them. Such blocks can only come from a version that did not have these checkpoints.
+     *  Needs an active tip. Returns true if any block was dropped. */
+    bool DropCheckpointConflicts() LOCKS_EXCLUDED(::cs_main);
+
     //! Instantiate a new chainstate.
     //!
     //! @param[in] mempool              The mempool to pass to the chainstate

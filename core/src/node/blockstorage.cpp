@@ -1326,6 +1326,15 @@ void ImportBlocks(ChainstateManager& chainman, std::span<const fs::path> import_
     // scan for better chains in the block chain database, that are not yet connected in the active best chain
     if (auto result = chainman.ActivateBestChains(); !result) {
         chainman.GetNotifications().fatalError(util::ErrorString(result));
+        return;
+    }
+
+    // Blocks stored by a version that did not know the current checkpoints may contradict them: leave that
+    // chain and go back to the best chain that matches.
+    if (!chainman.m_interrupt && chainman.DropCheckpointConflicts() && !chainman.m_interrupt) {
+        if (auto result = chainman.ActivateBestChains(); !result) {
+            chainman.GetNotifications().fatalError(util::ErrorString(result));
+        }
     }
     // End scope of ImportingNow
 }

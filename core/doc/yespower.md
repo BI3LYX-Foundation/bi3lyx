@@ -64,18 +64,24 @@ chains is unchanged because both sides of a fork at the same height use the same
 
 Blocks below the fork were mined with SHA-256d at a very low difficulty. A single Bitcoin
 ASIC could re-mine that history in seconds, and since chain work is summed over the whole
-chain, such a rewrite would outweigh weeks of yespower blocks. Two rules stop this:
+chain, such a rewrite would outweigh weeks of yespower blocks. These rules stop this:
 
 - **Fork finality.** Once a node's active chain is `YESPOWER_FINALITY_DEPTH` (10) blocks past
   `YespowerHeight`, it refuses any header below `YespowerHeight` that is not already on its
   chain (`bad-fork-prior-to-yespower`). Such a header can only start a chain that replaces
   SHA-256d blocks. A reorganisation across the fork is therefore possible only during the
   first 10 yespower blocks.
-- **Checkpoints.** `consensus.checkpoints` lists block hashes (mainnet: blocks 1000 and 1450).
-  A header at a listed height must have that hash (`checkpoint-mismatch`), and once a listed
-  block is known no header below it is accepted (`bad-fork-prior-to-checkpoint`). They protect
-  nodes that synchronise from scratch, which have not seen the fork yet. A later release adds
-  a checkpoint above block 1810.
+- **Checkpoints.** `consensus.checkpoints` lists block hashes. A header at a listed height must
+  have that hash (`checkpoint-mismatch`), and once a listed block is known no other header
+  below it is accepted (`bad-fork-prior-to-checkpoint`). They protect nodes that synchronise
+  from scratch, which have not seen the fork yet. Since 1.3.3 mainnet lists **every** block
+  from 1 to 1799 (`kernel/bi3lyx_sha256d_history.h`) and block 2700.
+- **Minimum chain work** (since 1.3.3): the work of the chain at block 2700.
+
+At start-up, stored blocks that contradict a checkpoint are dropped together with the blocks
+built on them, and the node returns to the best chain that matches
+(`DropCheckpointConflicts`). None of this changes the rules for the existing chain: nodes from
+1.3.0 on follow the same chain.
 
 On regtest, `-testcheckpoint=height@hash` sets checkpoints (test only).
 
@@ -104,3 +110,7 @@ deployment `yespower`.
   SHA-256d-only blocks by `submitblock` and over P2P; RPCs; restart and `-reindex`; fork
   finality (side branch below the fork accepted before the depth, refused after it);
   checkpoint mismatch and forks below a checkpoint.
+- `test/functional/feature_bi3lyx_checkpoints.py`: a node that syncs from scratch refuses a
+  longer chain that ends below the last checkpoint; a node that already stored such a chain
+  drops it at start-up and syncs the checkpointed chain, also with `-reindex` and
+  `-reindex-chainstate`.

@@ -40,7 +40,7 @@ BOOST_AUTO_TEST_CASE(bi3lyx_network_parameters_and_address_isolation)
     BOOST_CHECK_EQUAL(Params().DNSSeeds().front(), "seed.bi3lyx.com.");
     BOOST_CHECK(Params().FixedSeeds().empty());
     BOOST_CHECK(Params().GetAvailableSnapshotHeights().empty());
-    BOOST_CHECK(Params().GetConsensus().nMinimumChainWork.IsNull());
+    BOOST_CHECK(Params().GetConsensus().nMinimumChainWork == uint256{"000000000000000000000000000000000000000000000000000001f8a5bcc202"});
     BOOST_CHECK(Params().GetConsensus().defaultAssumeValid.IsNull());
     BOOST_CHECK_EQUAL(Params().AssumedBlockchainSize(), 0);
     BOOST_CHECK_EQUAL(Params().AssumedChainStateSize(), 0);

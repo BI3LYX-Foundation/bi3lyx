@@ -4125,16 +4125,16 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
 
     // Checkpoints (doc/yespower.md). Headers already in the block index never reach this point, so a
     // header below the last known checkpoint can only start or extend a fork of the checkpointed chain.
-    if (const auto it{consensusParams.checkpoints.find(nHeight)};
-        it != consensusParams.checkpoints.end() && block.GetHash() != it->second) {
-        return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "checkpoint-mismatch", strprintf("block at height %d does not match the checkpoint", nHeight));
-    }
-    for (auto it{consensusParams.checkpoints.rbegin()}; it != consensusParams.checkpoints.rend(); ++it) {
-        if (chainman.m_blockman.LookupBlockIndex(it->second)) {
-            if (nHeight < it->first) {
+    if (const auto it{consensusParams.checkpoints.find(nHeight)}; it != consensusParams.checkpoints.end()) {
+        if (block.GetHash() != it->second) {
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "checkpoint-mismatch", strprintf("block at height %d does not match the checkpoint", nHeight));
+        }
+        // This is the checkpointed block itself, not a fork: no need to look for known checkpoints above it.
+    } else {
+        for (auto it{consensusParams.checkpoints.rbegin()}; it != consensusParams.checkpoints.rend() && nHeight < it->first; ++it) {
+            if (chainman.m_blockman.LookupBlockIndex(it->second)) {
                 return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-fork-prior-to-checkpoint", strprintf("fork at height %d below checkpoint %d", nHeight, it->first));
             }
-            break;
         }
     }
 
@@ -4998,6 +4998,38 @@ bool ChainstateManager::LoadBlockIndex()
         }
     }
     return true;
+}
+
+bool ChainstateManager::DropCheckpointConflicts()
+{
+    AssertLockNotHeld(::cs_main);
+    std::vector<CBlockIndex*> conflicts;
+    {
+        LOCK(::cs_main);
+        const auto& checkpoints{GetConsensus().checkpoints};
+        for (auto& [hash, index] : m_blockman.m_block_index) {
+            if (index.nStatus & BLOCK_FAILED_VALID) continue;
+            const auto it{checkpoints.find(index.nHeight)};
+            if (it != checkpoints.end() && it->second != hash) conflicts.push_back(&index);
+        }
+    }
+    std::sort(conflicts.begin(), conflicts.end(), CBlockIndexHeightOnlyComparator());
+
+    bool dropped{false};
+    for (CBlockIndex* index : conflicts) {
+        if (m_interrupt) break;
+        // Descendants of a block handled earlier in this loop are already marked.
+        if (WITH_LOCK(::cs_main, return (index->nStatus & BLOCK_FAILED_VALID) != 0)) continue;
+        LogWarning("Block %s at height %d does not match the checkpoint: dropping it and the blocks built on it", index->GetBlockHash().ToString(), index->nHeight);
+        BlockValidationState state;
+        if (!ActiveChainstate().InvalidateBlock(state, index)) {
+            if (m_interrupt) break;
+            m_options.notifications.fatalError(strprintf(_("Could not leave a chain that does not match the checkpoints (%s). Please restart with -reindex."), state.ToString()));
+            break;
+        }
+        dropped = true;
+    }
+    return dropped;
 }
 
 bool ChainstateManager::LoadGenesisBlock()

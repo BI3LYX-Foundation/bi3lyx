@@ -11,6 +11,7 @@
 #include <consensus/params.h>
 #include <crypto/hex_base.h>
 #include <hash.h>
+#include <kernel/bi3lyx_sha256d_history.h>
 #include <kernel/messagestartchars.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
@@ -173,14 +174,16 @@ public:
         consensus.SegwitHeight = 1;
         consensus.BI3QSHeight = 990; // fixed: not overridable on mainnet
         consensus.YespowerHeight = 1800; // yespower proof of work from block 1800 (doc/yespower.md); not overridable
-        // Checkpoints (doc/yespower.md): blocks mined with SHA-256d at a low difficulty, protected from
-        // rewrites by SHA-256d hardware for nodes that sync from scratch.
-        consensus.checkpoints = {
-            {1000, uint256{"000000026cd387554e027a05ec24e99d99fb9ea6d00f7caf634efd4e484df900"}},
-            {1450, uint256{"00000001fcf416f27bd166a21d655033627c6cb516cc02e171529f4dc7b29c92"}},
-        };
+        // Checkpoints (doc/yespower.md): every block mined with SHA-256d before the yespower fork, so that a
+        // node that syncs from scratch follows the same history as the nodes that were there, and a recent
+        // yespower block.
+        for (size_t i{0}; i < kernel::BI3LYX_SHA256D_HISTORY.size(); ++i) {
+            consensus.checkpoints.emplace(static_cast<int>(i) + 1, kernel::BI3LYX_SHA256D_HISTORY[i]);
+        }
+        assert(static_cast<int>(consensus.checkpoints.size()) == consensus.YespowerHeight - 1);
+        consensus.checkpoints.emplace(2700, uint256{"b59a2bf11c4e113a6c8d8ef269e429fea278e7feb7d94425dc99220b9f0417be"});
 
-        consensus.nMinimumChainWork = uint256{};
+        consensus.nMinimumChainWork = uint256{"000000000000000000000000000000000000000000000000000001f8a5bcc202"}; // block 2700
         consensus.defaultAssumeValid = uint256{};
 
         /**
