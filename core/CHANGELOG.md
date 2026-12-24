@@ -3,6 +3,15 @@
 This repository is based on Bitcoin Core 32.1.0 and has independent BI3LYX
 integration changes.
 
+## 1.3.2 - 2026-12-24 (wallet fix, recommended for the Qt wallet)
+
+No consensus change: 1.3.0, 1.3.1 and 1.3.2 nodes follow the same chain.
+
+### Qt wallet
+
+- Selecting a BI3-QS (post-quantum) coin in the coin control window no longer
+  closes the application, and its size is now counted correctly in the fee estimate.
+
 ## 1.3.1 - 2026-12-22 (wallet fixes, recommended)
 
 No consensus change: 1.3.0 and 1.3.1 nodes follow the same chain.

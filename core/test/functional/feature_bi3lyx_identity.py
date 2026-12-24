@@ -82,7 +82,7 @@ class Bi3lyxIdentityTest(BitcoinTestFramework):
         node = self.nodes[0]
         self.log.info("Check the public BI3LYX user-agent and wallet address encodings")
         info = node.getnetworkinfo()
-        assert info["subversion"].startswith("/BI3LYX:1.3.1")
+        assert info["subversion"].startswith("/BI3LYX:1.3.2")
 
         node.createwallet("source")
         source = node.get_wallet_rpc("source")
