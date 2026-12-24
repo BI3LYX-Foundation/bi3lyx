@@ -107,6 +107,7 @@ The encrypted light-client snapshot stores headers, ledger/rollback state, and o
 - Keep backups separate from the machine running the node. Test restoration with a copy in an isolated Regtest environment before relying on a backup.
 - To restore, select **File → Restore Wallet…** and choose the backup file. Allow the node to synchronize/rescan as required before relying on the displayed balance or history.
 - The wallet encryption passphrase protects keys in the wallet file; it is distinct from an optional BIP39 passphrase. It does not recreate a wallet from memory.
+- Encrypting a wallet **after** creating it replaces its seed. If it was created with 24 words, those words then restore only the addresses created before encryption. Make a new wallet file backup right after encrypting, and keep both. A wallet encrypted at creation (the default) is not affected.
 - Standard encrypted wallet backups restore the old wallet database and must not overwrite an existing wallet name. BIP39 restoration recreates the deterministic wallet from the phrase and optional BIP39 passphrase; Mainnet restoration uses the same proposed coin type 20261109 and requires BI3LYX Core until the type is officially assigned.
 
 ## Security and operating limits

@@ -73,6 +73,13 @@ AskPassphraseDialog::~AskPassphraseDialog()
     delete ui;
 }
 
+QString AskPassphraseDialog::recoveryPhraseWarning()
+{
+    return tr("If you created this wallet with a 24-word recovery phrase: after encryption, the 24 words will NOT restore "
+              "the addresses you create from now on. Make a new backup of the wallet file (File > Backup Wallet) right after "
+              "encryption, and keep both the words and the new backup.");
+}
+
 void AskPassphraseDialog::setModel(WalletModel *_model)
 {
     this->model = _model;
@@ -101,9 +108,13 @@ void AskPassphraseDialog::accept()
             // Cannot encrypt with empty passphrase
             break;
         }
+        QString confirm_text = tr("Warning: If you encrypt your wallet and lose your passphrase, you will <b>LOSE ALL OF YOUR BI3</b>!") + "<br><br>";
+        // Encrypting an existing wallet replaces its HD seed (CWallet::EncryptWallet), so a BIP39 phrase no
+        // longer covers addresses created afterwards. A wallet encrypted at creation keeps the phrase's seed.
+        if (!m_passphrase_out) confirm_text += "<b>" + recoveryPhraseWarning() + "</b><br><br>";
         QMessageBox msgBoxConfirm(QMessageBox::Question,
                                   tr("Confirm wallet encryption"),
-                                  tr("Warning: If you encrypt your wallet and lose your passphrase, you will <b>LOSE ALL OF YOUR BI3</b>!") + "<br><br>" + tr("Are you sure you wish to encrypt your wallet?"),
+                                  confirm_text + tr("Are you sure you wish to encrypt your wallet?"),
                                   QMessageBox::Cancel | QMessageBox::Yes, this);
         msgBoxConfirm.button(QMessageBox::Yes)->setText(tr("Continue"));
         msgBoxConfirm.button(QMessageBox::Cancel)->setText(tr("Back"));
@@ -141,6 +152,7 @@ void AskPassphraseDialog::accept()
                                              "should be replaced with the newly generated, encrypted wallet file. "
                                              "For security reasons, previous backups of the unencrypted wallet file "
                                              "will become useless as soon as you start using the new, encrypted wallet.") +
+                                             "<br><br>" + recoveryPhraseWarning() +
                                              "</b></qt>");
                     } else {
                         QMessageBox::critical(this, tr("Wallet encryption failed"),

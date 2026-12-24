@@ -34,6 +34,9 @@ public:
 
     void accept() override;
 
+    /** Shown when an existing wallet gets encrypted: its 24 words stop covering new addresses. */
+    static QString recoveryPhraseWarning();
+
     void setModel(WalletModel *model);
 
 private:

@@ -23,6 +23,7 @@ class WalletTests : public QObject
 private Q_SLOTS:
     void monetaryUnitTests();
     void createWalletDefaultsToEncryption();
+    void encryptExistingWalletWarnsAboutRecoveryPhrase();
     void bip39WalletDefaultsToDisabled();
     void bip39WalletMasksPassphraseAndClearsSecrets();
     void bip39Converts256BitEntropyTo24Words();

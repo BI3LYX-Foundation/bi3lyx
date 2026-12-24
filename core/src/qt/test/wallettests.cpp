@@ -9,6 +9,7 @@
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
 #include <key_io.h>
+#include <qt/askpassphrasedialog.h>
 #include <qt/bip39.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/bitcoinunits.h>
@@ -613,6 +614,29 @@ void WalletTests::createWalletDefaultsToEncryption()
 {
     const CreateWalletDialog dialog{nullptr};
     QVERIFY(dialog.isEncryptWalletChecked());
+}
+
+void WalletTests::encryptExistingWalletWarnsAboutRecoveryPhrase()
+{
+    // Encrypting an existing wallet replaces its seed: the first question must say that the 24 words no
+    // longer cover new addresses. The question for a wallet encrypted at creation must not say it.
+    for (const bool at_creation : {false, true}) {
+        SecureString passphrase;
+        AskPassphraseDialog dialog{AskPassphraseDialog::Encrypt, nullptr, at_creation ? &passphrase : nullptr};
+        dialog.findChild<QLineEdit*>("passEdit2")->setText("test");
+        dialog.findChild<QLineEdit*>("passEdit3")->setText("test");
+        QString question;
+        QTimer::singleShot(0, [&question] {
+            auto* box{qobject_cast<QMessageBox*>(QApplication::activeModalWidget())};
+            if (!box) return;
+            question = box->text();
+            box->button(QMessageBox::Cancel)->click();
+        });
+        dialog.accept();
+        QVERIFY(!question.isEmpty());
+        QCOMPARE(question.contains(AskPassphraseDialog::recoveryPhraseWarning()), !at_creation);
+        QVERIFY(passphrase.empty());
+    }
 }
 
 void WalletTests::bip39WalletDefaultsToDisabled()

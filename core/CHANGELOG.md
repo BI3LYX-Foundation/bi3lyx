@@ -11,6 +11,9 @@ No consensus change: 1.3.0, 1.3.1 and 1.3.2 nodes follow the same chain.
 
 - Selecting a BI3-QS (post-quantum) coin in the coin control window no longer
   closes the application, and its size is now counted correctly in the fee estimate.
+- Encrypting an existing wallet now warns that a 24-word recovery phrase does not
+  restore the addresses created after encryption: a new wallet file backup is needed.
+  Wallets encrypted at creation (the default) are not affected.
 
 ## 1.3.1 - 2026-12-22 (wallet fixes, recommended)
 

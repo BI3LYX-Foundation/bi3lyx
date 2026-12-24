@@ -164,6 +164,10 @@ Il n’est possible de signer qu’avec les adresses de type « legacy ».</tr
         <translation>IMPORTANT : Toutes les sauvegardes précédentes du fichier de votre portefeuille devraient être remplacées par le fichier du portefeuille chiffré nouvellement généré. Pour des raisons de sécurité, les sauvegardes précédentes de votre fichier de portefeuille non chiffré deviendront inutilisables dès que vous commencerez à utiliser le nouveau portefeuille chiffré.</translation>
     </message>
     <message>
+        <source>If you created this wallet with a 24-word recovery phrase: after encryption, the 24 words will NOT restore the addresses you create from now on. Make a new backup of the wallet file (File &gt; Backup Wallet) right after encryption, and keep both the words and the new backup.</source>
+        <translation>Si vous avez créé ce portefeuille avec une phrase de récupération de 24 mots : après le chiffrement, les 24 mots ne permettront PAS de retrouver les adresses que vous créerez à partir de maintenant. Faites une nouvelle sauvegarde du fichier du portefeuille (Fichier &gt; Sauvegarder le portefeuille) juste après le chiffrement, et gardez à la fois les mots et la nouvelle sauvegarde.</translation>
+    </message>
+    <message>
         <source>New passphrase</source>
         <translation>Nouvelle phrase de passe</translation>
     </message>
