@@ -71,9 +71,13 @@ https://bi3lyx.com/downloads/bi3lyx-signing-public-2026.asc.
 Report vulnerabilities privately to `bi3lyx@proton.me`. Never post private
 keys, recovery phrases, wallet files or RPC credentials in an issue.
 
-Known limitation in 1.1.0: in the node wallet, BI3-QS secrets are derived
-from the account xpub. Do not share the xpub or a watch-only export of a
-wallet that holds BI3-QS coins. A fix is planned for a later wallet release; see the
+Known limitation of BI3-QS keys in the node wallet (1.1.0 to 1.3.2): an xpub or
+a watch-only export contains no private key and cannot be used to spend BI3-QS
+coins today. However, a future quantum attacker who obtained the xpub could
+compute the private keys behind it, and from them the BI3-QS keys. Until this is
+fixed, do not share the xpub or a watch-only export of a wallet that holds BI3-QS
+coins, and keep copies of `wallet.dat` offline, even encrypted ones. Consensus
+rules are not affected. A fix is planned for a later wallet release; see the
 [BI3-QS specification](core/doc/bi3-qs.md), section 6 bis.
 
 ## License
