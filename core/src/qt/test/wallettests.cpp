@@ -13,6 +13,7 @@
 #include <qt/bitcoinamountfield.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <qt/coincontroldialog.h>
 #include <qt/createwalletdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/overviewpage.h>
@@ -57,6 +58,8 @@
 #include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QRadioButton>
+#include <QTreeWidget>
 
 using wallet::AddWallet;
 using wallet::CWallet;
@@ -464,6 +467,35 @@ void TestGUI(interfaces::Node& node)
 }
 
 
+//! Tick a mature BI3-QS mining reward in the coin control window, as a user does. Up to 1.3.1 this
+//! threw "Trying to spend future segwit version script" and closed the application.
+static void TestBI3QSCoinControl(interfaces::Node& node, TestChain100Setup& test, CWallet& wallet, WalletModel& walletModel, const PlatformStyle* platformStyle, const QString& address)
+{
+    const CScript reward_script{GetScriptForDestination(DecodeDestination(address.toStdString()))};
+    const CBlock block{test.CreateAndProcessBlock({}, reward_script)};
+    const int reward_height{WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Height())};
+    for (int i = 0; i < COINBASE_MATURITY; ++i) {
+        test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    }
+    {
+        LOCK(wallet.cs_wallet);
+        const auto [height, hash] = WITH_LOCK(node.context()->chainman->GetMutex(), const auto& chain = node.context()->chainman->ActiveChain(); return std::make_pair(chain.Height(), chain.Tip()->GetBlockHash()));
+        wallet.SetLastBlockProcessed(height, hash);
+        QVERIFY(wallet.AddToWallet(block.vtx[0], wallet::TxStateConfirmed{block.GetHash(), reward_height, /*index=*/0}));
+    }
+
+    wallet::CCoinControl coin_control;
+    CoinControlDialog dialog(coin_control, &walletModel, platformStyle);
+    dialog.findChild<QRadioButton*>("radioListMode")->click();
+    auto* tree = dialog.findChild<QTreeWidget*>("treeWidget");
+    QCOMPARE(tree->topLevelItemCount(), 1);
+    tree->topLevelItem(0)->setCheckState(/*column=*/0, Qt::Checked);
+    QCOMPARE(coin_control.ListSelected().size(), size_t{1});
+    QCOMPARE(dialog.findChild<QLabel*>("labelCoinControlQuantity")->text(), QString("1"));
+    // 41 input bytes + 3838 / 4 witness bytes + two 34 byte outputs + 10 + 2 + 1
+    QCOMPARE(dialog.findChild<QLabel*>("labelCoinControlBytes")->text(), QString::fromUtf8("\xe2\x89\x88") + "1081");
+}
+
 //! Click the real "Create" button of the receive tab with the post-quantum (BI3-QS) address type,
 //! as a user does: on a wallet without BI3-QS, and on a wallet whose BI3-QS setup was interrupted
 //! (descriptors present, external one not active: "Descriptor already exists" before 1.2.1).
@@ -532,6 +564,7 @@ static void TestBI3QSReceive(interfaces::Node& node, TestChain100Setup& test, bo
     QVERIFY2(address.startsWith("bi3t1z"), qPrintable("address: " + address + " messages: " + seen.join(" | ")));
     QVERIFY(walletModel.wallet().bi3qsEnabled());
     QVERIFY(wallet->GetScriptPubKeyMan(OutputType::BI3QS, /*internal=*/true));
+    if (!interrupted) TestBI3QSCoinControl(node, test, *wallet, walletModel, platformStyle.get(), address);
     RemoveWallet(context, wallet, /*load_on_start=*/std::nullopt);
 }
 

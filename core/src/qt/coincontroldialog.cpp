@@ -15,6 +15,7 @@
 #include <interfaces/node.h>
 #include <key_io.h>
 #include <policy/policy.h>
+#include <script/bi3qs.h>
 #include <wallet/coincontrol.h>
 #include <wallet/coinselection.h>
 #include <wallet/wallet.h>
@@ -422,9 +423,14 @@ void CoinControlDialog::updateLabels(CCoinControl& m_coin_control, WalletModel *
             } else if (witnessversion == 1) { // P2TR key-path spend
                 // 1 WU (witness item count) + 65 WU (Schnorr signature with len byte)
                 nBytesInputs += 66 / WITNESS_SCALE_FACTOR;
+            } else if (bi3qs::IsBI3QSScript(out.txout.scriptPubKey)) { // BI3-QS (hybrid ECDSA + ML-DSA-44)
+                // 1 WU (witness item count) + the four items of fixed size, each with its CompactSize length
+                nBytesInputs += (1 + (1 + bi3qs::ECDSA_SIG_SIZE) + (3 + bi3qs::MLDSA_SIG_SIZE) +
+                                 (1 + bi3qs::ECDSA_PUBKEY_SIZE) + (3 + bi3qs::MLDSA_PUBKEY_SIZE)) / WITNESS_SCALE_FACTOR;
             } else {
-                // not supported, should be unreachable
-                throw std::runtime_error("Trying to spend future segwit version script");
+                // Unknown witness version: this is only a size estimate, so never close the
+                // application for it. Assume the size of a P2TR key-path spend.
+                nBytesInputs += 66 / WITNESS_SCALE_FACTOR;
             }
             fWitness = true;
         }
