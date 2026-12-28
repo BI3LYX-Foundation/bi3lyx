@@ -5,7 +5,8 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 OUTPUT_DIR=${1:-"$SCRIPT_DIR/dist"}
-VERSION=0.2.1
+VERSION=$(sed -n 's/^const version = "\(.*\)"$/\1/p' "$SCRIPT_DIR/main.go")
+[ -n "$VERSION" ] || { echo "version not found in main.go" >&2; exit 1; }
 NAME=bi3lyx-miner-$VERSION-win64
 STAGING=$(mktemp -d "${TMPDIR:-/tmp}/bi3lyx-miner-win64.XXXXXX")
 trap 'rm -rf -- "$STAGING"' EXIT
@@ -31,10 +32,10 @@ if x86_64-w64-mingw32-objdump -p "$STAGING/$NAME/bi3lyx-miner.exe" | grep 'DLL N
     echo "bi3lyx-miner.exe needs a non-system DLL (above); link it statically." >&2
     exit 1
 fi
-install -m 0644 README-Windows.md "$STAGING/$NAME/README-Windows.md"
+install -m 0644 README-Windows.md start-miner.bat "$STAGING/$NAME/"
 { cat ../core/COPYING; printf '\n\n'; cat yespower/LICENSE; } >"$STAGING/$NAME/COPYING.txt"
 # Windows text files use CRLF so Notepad shows them correctly everywhere.
-sed -i 's/$/\r/' "$STAGING/$NAME/README-Windows.md" "$STAGING/$NAME/COPYING.txt"
+sed -i 's/$/\r/' "$STAGING/$NAME/README-Windows.md" "$STAGING/$NAME/start-miner.bat" "$STAGING/$NAME/COPYING.txt"
 
 # Fixed timestamps and order, so the same sources give the same zip.
 python3 -I - "$STAGING" "$NAME" "$OUTPUT_DIR/$NAME.zip" <<'PY'

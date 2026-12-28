@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -121,9 +122,12 @@ func TestRunMinerWaitsAtGenesisWithoutRequestingWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = runMiner(context.Background(), rpc, address, 1, false, &strings.Builder{})
-	if err == nil || !strings.Contains(err.Error(), "Mainnet bootstrap is not ready") {
-		t.Fatalf("runMiner error = %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	var output strings.Builder
+	err = runMiner(ctx, rpc, address, 1, false, &output)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(output.String(), "Mainnet bootstrap is not ready") {
+		t.Fatalf("runMiner error = %v, output: %s", err, output.String())
 	}
 	if templateRequested.Load() {
 		t.Fatal("requested mining work at Genesis")
@@ -180,11 +184,14 @@ func TestRunMinerExplainsCoreWithNoP2PPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = runMiner(context.Background(), rpc, address, 1, false, &strings.Builder{})
-	if err == nil ||
-		!strings.Contains(err.Error(), "no active P2P peers") ||
-		!strings.Contains(err.Error(), "already requests the segwit rule") {
-		t.Fatalf("runMiner error = %v, want peer diagnostic and segwit confirmation", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	var output strings.Builder
+	err = runMiner(ctx, rpc, address, 1, false, &output)
+	if !errors.Is(err, context.DeadlineExceeded) ||
+		!strings.Contains(output.String(), "no active P2P peers") ||
+		!strings.Contains(output.String(), "already requests the segwit rule") {
+		t.Fatalf("runMiner error = %v, want peer diagnostic and segwit confirmation, output: %s", err, output.String())
 	}
 	if !segwitRuleSent.Load() {
 		t.Fatal("getblocktemplate request did not include the segwit rule")
@@ -445,6 +452,7 @@ func TestRunMinerRefreshesExhaustedNonceSpaceWithExtranonce(t *testing.T) {
 				"initialblockdownload": false,
 				"bestblockhash":        template.PreviousBlockHash,
 			}
+		case "getnetworkinfo":
 		case "getblocktemplate":
 			if templateRequests.Add(1) > 1 {
 				template.Target = strings.Repeat("f", 64)

@@ -1,11 +1,11 @@
 # BI3LYX Miner for Windows
 
-This is an experimental solo CPU miner for BI3LYX Mainnet. It uses one or two
-CPU threads. It does not use a pool, a GPU or an outside mining service, and
+This is an experimental solo CPU miner for BI3LYX Mainnet. It uses one CPU
+thread unless you ask for more. It does not use a pool, a GPU or an outside mining service, and
 it never starts by itself.
 
-`bi3lyx-miner.exe` is a command-line program: there is no window or menu entry.
-Run it from PowerShell or the Command Prompt.
+Double-click `start-miner.bat` to start it, or run `bi3lyx-miner.exe` from
+PowerShell or the Command Prompt.
 
 ## Proof of work: yespower from block 1800
 
@@ -17,11 +17,17 @@ newer**. Each thread uses about 8 MiB of memory.
 
 - Windows 10 or 11, 64-bit.
 - BI3LYX Core 1.3.0 or newer, installed and running on the same computer
-  (`bi3lyx-1.3.0-win64-setup.exe`), fully synchronised and connected to at
+  (`bi3lyx-<version>-win64-setup.exe`), fully synchronised and connected to at
   least one peer.
 - A BI3LYX Mainnet SegWit receiving address (`bi3...`). Only the public
   address is needed: never give the miner a private key, a seed phrase or a
   wallet file.
+
+## Clock
+
+Let the system set its clock automatically (NTP, or "Set time automatically" in
+Windows). Blocks carry the computer's time, and the network refuses a block dated more
+than two hours ahead. The miner warns if the clock is more than a minute off.
 
 ## Configure Core
 
@@ -45,9 +51,14 @@ address.
 
 1. Unzip `bi3lyx-miner-<version>-win64.zip`, for example to
    `C:\BI3LYX\miner`.
-2. Open PowerShell in that folder (in Explorer: Shift + right-click, "Open
+2. Double-click `start-miner.bat`, then type your address and the number of CPU
+   threads. That is all.
+
+Or from PowerShell:
+
+1. Open PowerShell in that folder (in Explorer: Shift + right-click, "Open
    PowerShell window here").
-3. Run:
+2. Run:
 
    ```powershell
    .\bi3lyx-miner.exe --address bi3... --threads 1
@@ -60,7 +71,8 @@ uses another folder (you started it with `-datadir`), give the same folder:
 .\bi3lyx-miner.exe --address bi3... --threads 1 --datadir "D:\BI3LYX-data"
 ```
 
-Press **Ctrl+C** to stop. `--threads` accepts 1 or 2. Run
+Press **Ctrl+C** to stop. `--threads` accepts 1 up to the number of
+logical CPUs; leave one or two free for Core and Windows. Run
 `.\bi3lyx-miner.exe --help` for all options.
 
 Windows SmartScreen may warn the first time because the program is new.
@@ -79,6 +91,9 @@ The value must match exactly. `SHA256SUMS.asc` is the GPG signature of
 `SHA256SUMS` by the BI3LYX release key.
 
 ## Common messages
+
+After "Waiting for BI3LYX Core:" the miner goes on by itself once the problem is
+solved. You do not need to restart it.
 
 - **read Core RPC cookie: open ...\.cookie**: Core is not running, or
   it uses another data folder. Start Core, or give `--datadir`.

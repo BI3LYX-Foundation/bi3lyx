@@ -146,6 +146,9 @@ func TestRunMinerYespowerTemplate(t *testing.T) {
 				"chain": chain, "blocks": 1799, "headers": 1799,
 				"initialblockdownload": false, "bestblockhash": template.PreviousBlockHash,
 			}
+		case "getnetworkinfo":
+		case "getbestblockhash":
+			result = template.PreviousBlockHash
 		case "getblocktemplate":
 			result = template
 		case "submitblock":

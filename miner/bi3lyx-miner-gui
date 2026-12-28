@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 
+import locale
 import os
 import queue
 import shutil
@@ -9,6 +10,50 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+
+MAX_LOG_LINES = 1000
+
+FRENCH = {
+    "BI3LYX payout address": "Adresse de paiement BI3LYX",
+    "Core data folder": "Dossier de données Core",
+    "Browse…": "Parcourir…",
+    "CPU threads (maximum {})": "Threads CPU (maximum {})",
+    "Stopped. Mining never starts by itself.": "Arrêté — aucun minage ne démarre automatiquement.",
+    "Start": "Démarrer",
+    "Stop": "Arrêter",
+    "Address required": "Adresse requise",
+    "Enter a BI3LYX Mainnet address.": "Saisissez une adresse BI3LYX Mainnet.",
+    "Invalid threads": "Threads invalides",
+    "Choose between 1 and {} CPU threads.": "Choisissez entre 1 et {} threads CPU.",
+    "Miner not found": "Mineur introuvable",
+    "The bi3lyx-miner program is not installed or not in PATH.":
+        "Le programme bi3lyx-miner n'est pas installé ou absent du PATH.",
+    "Confirm start": "Confirmer le démarrage",
+    "The miner will use this computer's CPU and guarantees no reward. If BI3LYX Core is "
+    "stopped, syncing or without peers, the miner waits for it. Continue?":
+        "Le mineur utilisera le CPU de cet ordinateur et ne garantit aucune récompense. "
+        "Si BI3LYX Core est arrêté, en synchronisation ou sans pair, le mineur l'attend. "
+        "Continuer ?",
+    "Cannot start": "Démarrage impossible",
+    "Miner running. You can stop it at any time.": "Mineur en cours — arrêt possible à tout moment.",
+    "Stopped (exit code {}).": "Arrêté (code de sortie {}).",
+    "Stopping…": "Arrêt demandé…",
+}
+
+
+def is_french():
+    for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        if os.environ.get(name):
+            return os.environ[name].lower().startswith("fr")
+    return (locale.getlocale()[0] or "").lower().startswith("fr")
+
+
+USE_FRENCH = is_french()
+MAX_THREADS = os.cpu_count() or 1
+
+
+def tr(text):
+    return FRENCH[text] if USE_FRENCH else text
 
 
 class MinerWindow:
@@ -23,7 +68,7 @@ class MinerWindow:
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(1, weight=1)
 
-        ttk.Label(frame, text="Adresse de paiement BI3LYX").grid(
+        ttk.Label(frame, text=tr("BI3LYX payout address")).grid(
             row=0, column=0, columnspan=3, sticky="w"
         )
         self.address = tk.StringVar()
@@ -31,30 +76,30 @@ class MinerWindow:
             row=1, column=0, columnspan=3, sticky="ew", pady=(4, 12)
         )
 
-        ttk.Label(frame, text="Dossier de données Core").grid(
+        ttk.Label(frame, text=tr("Core data folder")).grid(
             row=2, column=0, columnspan=3, sticky="w"
         )
         self.data_dir = tk.StringVar(value=str(Path.home() / ".bi3lyx"))
         ttk.Entry(frame, textvariable=self.data_dir).grid(
             row=3, column=0, columnspan=2, sticky="ew", pady=(4, 12)
         )
-        ttk.Button(frame, text="Parcourir…", command=self.choose_data_dir).grid(
+        ttk.Button(frame, text=tr("Browse…"), command=self.choose_data_dir).grid(
             row=3, column=2, padx=(8, 0), pady=(4, 12)
         )
 
-        ttk.Label(frame, text="Threads CPU (maximum 2)").grid(
+        ttk.Label(frame, text=tr("CPU threads (maximum {})").format(MAX_THREADS)).grid(
             row=4, column=0, sticky="w"
         )
         self.threads = tk.IntVar(value=1)
         ttk.Spinbox(
             frame,
             from_=1,
-            to=min(2, os.cpu_count() or 1),
+            to=MAX_THREADS,
             textvariable=self.threads,
             width=5,
         ).grid(row=4, column=1, sticky="w")
 
-        self.status = tk.StringVar(value="Arrêté — aucun minage ne démarre automatiquement.")
+        self.status = tk.StringVar(value=tr("Stopped. Mining never starts by itself."))
         ttk.Label(frame, textvariable=self.status, wraplength=570).grid(
             row=5, column=0, columnspan=3, sticky="w", pady=(12, 6)
         )
@@ -65,10 +110,10 @@ class MinerWindow:
 
         actions = ttk.Frame(frame)
         actions.grid(row=7, column=0, columnspan=3, sticky="e")
-        self.start_button = ttk.Button(actions, text="Démarrer", command=self.start)
+        self.start_button = ttk.Button(actions, text=tr("Start"), command=self.start)
         self.start_button.pack(side="left", padx=(0, 8))
         self.stop_button = ttk.Button(
-            actions, text="Arrêter", command=self.stop, state="disabled"
+            actions, text=tr("Stop"), command=self.stop, state="disabled"
         )
         self.stop_button.pack(side="left")
 
@@ -85,28 +130,31 @@ class MinerWindow:
             return
         address = self.address.get().strip()
         if not address:
-            messagebox.showerror("Adresse requise", "Saisissez une adresse BI3LYX Mainnet.")
+            messagebox.showerror(tr("Address required"), tr("Enter a BI3LYX Mainnet address."))
             return
         try:
             threads = self.threads.get()
         except (tk.TclError, ValueError):
-            messagebox.showerror("Threads invalides", "Choisissez un ou deux threads CPU.")
-            return
-        if threads < 1 or threads > min(2, os.cpu_count() or 1):
-            messagebox.showerror("Threads invalides", "Choisissez un ou deux threads CPU.")
+            threads = 0
+        if threads < 1 or threads > MAX_THREADS:
+            messagebox.showerror(
+                tr("Invalid threads"),
+                tr("Choose between 1 and {} CPU threads.").format(MAX_THREADS),
+            )
             return
         miner = shutil.which("bi3lyx-miner")
         if miner is None:
             messagebox.showerror(
-                "Mineur introuvable",
-                "Le programme bi3lyx-miner n'est pas installé ou absent du PATH.",
+                tr("Miner not found"),
+                tr("The bi3lyx-miner program is not installed or not in PATH."),
             )
             return
         if not messagebox.askyesno(
-            "Confirmer le démarrage",
-            "Le mineur utilisera le CPU de cet ordinateur et ne garantit aucune "
-            "récompense. Le réseau Mainnet doit déjà avoir dépassé Genesis et le "
-            "nœud Core doit être synchronisé et connecté à au moins un pair P2P. Continuer ?",
+            tr("Confirm start"),
+            tr(
+                "The miner will use this computer's CPU and guarantees no reward. If BI3LYX Core is "
+                "stopped, syncing or without peers, the miner waits for it. Continue?"
+            ),
         ):
             return
         command = [
@@ -128,11 +176,11 @@ class MinerWindow:
             )
         except OSError as error:
             self.process = None
-            messagebox.showerror("Démarrage impossible", str(error))
+            messagebox.showerror(tr("Cannot start"), str(error))
             return
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
-        self.status.set("Mineur en cours — arrêt possible à tout moment.")
+        self.status.set(tr("Miner running. You can stop it at any time."))
         threading.Thread(target=self.collect_output, daemon=True).start()
 
     def collect_output(self):
@@ -151,25 +199,35 @@ class MinerWindow:
             if line is None:
                 process = self.process
                 if process is not None:
-                    self.status.set(f"Arrêté (code de sortie {process.poll()}).")
+                    self.status.set(tr("Stopped (exit code {}).").format(process.wait()))
                 self.process = None
                 self.start_button.configure(state="normal")
                 self.stop_button.configure(state="disabled")
                 continue
             self.log.configure(state="normal")
             self.log.insert("end", line + "\n")
+            extra = int(self.log.index("end-1c").split(".")[0]) - 1 - MAX_LOG_LINES
+            if extra > 0:
+                self.log.delete("1.0", f"{extra + 1}.0")
             self.log.see("end")
             self.log.configure(state="disabled")
         self.root.after(150, self.read_output)
 
     def stop(self):
         if self.process is not None and self.process.poll() is None:
-            self.status.set("Arrêt demandé…")
+            self.status.set(tr("Stopping…"))
             self.process.send_signal(signal.SIGINT)
 
     def close(self):
         if self.process is not None and self.process.poll() is None:
+            # The miner may still be giving a solved block to Core: let it finish.
+            self.root.withdraw()
+            self.root.update()
             self.process.send_signal(signal.SIGTERM)
+            try:
+                self.process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
         self.root.destroy()
 
 

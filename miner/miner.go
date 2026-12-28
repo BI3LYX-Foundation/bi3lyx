@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -16,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,18 +25,49 @@ import (
 
 const (
 	defaultRPCURL         = "http://127.0.0.1:19332"
-	maxThreads            = 2
+	maxThreads            = 256
+	yespowerHeight        = 1800 // Mainnet blocks use yespower from this height
 	templatePollInterval  = 30 * time.Second
 	mainnetGenesisHash    = "000000012db612919be93d12c148f4a14bd14b0d08163ab3e55b07cc4a6bfeb8"
 	rpcClientNotConnected = -9
+	rpcInWarmup           = -28
+
+	rpcRetryDelay  = 2 * time.Second
+	tipPollDelay   = time.Second // how often to check that the work still extends the best block
+	readAttempts   = 3           // asking for work: about 4 seconds, then report the problem
+	submitAttempts = 31          // a solved block is worth waiting a minute for a Core restart
+
+	maxRejections   = 3                // solved blocks refused in a row before giving up
+	noticeInterval  = 5 * time.Minute  // repeat an unchanged "waiting" message this often
+	shutdownGrace   = 10 * time.Second // time left to submit a solved block after Ctrl+C
+	firstRateReport = 5 * time.Second
+	nextRateReports = 30 * time.Second
+
+	clockCheckInterval = 10 * time.Minute
+	maxClockOffset     = 60   // seconds; honest clocks differ by a few seconds
+	futureBlockLimit   = 7200 // the network refuses blocks dated further ahead than this
 )
 
-var errNonceSpaceExhausted = errors.New("nonce space exhausted before finding a valid block")
+var (
+	errNonceSpaceExhausted = errors.New("nonce space exhausted before finding a valid block")
+	errNewTip              = errors.New("another block became the tip")
+	errStaleTemplate       = errors.New("Core returned a stale or inconsistent block template")
+)
+
+// permanentError is a problem that waiting cannot solve: the miner stops. Anything else that
+// goes wrong while asking for work (Core stopped, syncing, without peers) is waited out.
+type permanentError struct{ error }
+
+func (e permanentError) Unwrap() error { return e.error }
+
+func permanent(message string) error { return permanentError{errors.New(message)} }
 
 type rpcClient struct {
 	endpoint   string
 	cookieFile string
 	httpClient *http.Client
+	retryDelay time.Duration
+	tipPoll    time.Duration
 	nextID     atomic.Uint64
 }
 
@@ -85,11 +116,37 @@ func newRPCClient(endpoint, cookieFile string) (*rpcClient, error) {
 	if cookieFile == "" {
 		return nil, errors.New("RPC cookie file path is required")
 	}
+	// Core closes a connection after 30 idle seconds (-rpcservertimeout), which is also the
+	// template poll interval: a kept connection can be closed just as it is used again. A
+	// request every 30 seconds gains nothing from keep-alive, so open one per call.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+	transport.Proxy = nil // Core is local: never send the RPC cookie to a proxy
 	return &rpcClient{
 		endpoint:   endpoint,
 		cookieFile: cookieFile,
-		httpClient: &http.Client{Timeout: 70 * time.Second},
+		httpClient: &http.Client{Timeout: 70 * time.Second, Transport: transport},
+		retryDelay: rpcRetryDelay,
+		tipPoll:    tipPollDelay,
 	}, nil
+}
+
+// callWithRetry repeats a call that got no answer from Core (connection lost, HTTP error,
+// cookie missing during a restart, Core warming up). An error that Core itself returned is
+// final. It reports how many attempts were made.
+func (c *rpcClient) callWithRetry(ctx context.Context, attempts int, method string, params any, result any) (int, error) {
+	for attempt := 1; ; attempt++ {
+		err := c.call(ctx, method, params, result)
+		var rpcErr *rpcCallError
+		if err == nil || attempt >= attempts || errors.As(err, &rpcErr) && rpcErr.code != rpcInWarmup {
+			return attempt, err
+		}
+		select {
+		case <-ctx.Done():
+			return attempt, ctx.Err()
+		case <-time.After(c.retryDelay):
+		}
+	}
 }
 
 func (c *rpcClient) call(ctx context.Context, method string, params any, result any) error {
@@ -173,7 +230,7 @@ type blockTemplate struct {
 
 func getTemplate(ctx context.Context, rpc *rpcClient) (blockTemplate, error) {
 	var template blockTemplate
-	err := rpc.call(ctx, "getblocktemplate", []any{map[string]any{"rules": []string{"segwit"}}}, &template)
+	_, err := rpc.callWithRetry(ctx, readAttempts, "getblocktemplate", []any{map[string]any{"rules": []string{"segwit"}}}, &template)
 	if err != nil {
 		return blockTemplate{}, err
 	}
@@ -181,10 +238,146 @@ func getTemplate(ctx context.Context, rpc *rpcClient) (blockTemplate, error) {
 }
 
 func runMiner(ctx context.Context, rpc *rpcClient, payoutAddress string, threads int, bootstrapOnce bool, out io.Writer) error {
-	return runMinerWithNonceLimit(ctx, rpc, payoutAddress, threads, bootstrapOnce, out, math.MaxUint32)
+	// Start from a random extranonce: two miners paying the same address from the same
+	// template would otherwise hash exactly the same headers.
+	var extraNonce uint64
+	if !bootstrapOnce {
+		var seed [8]byte
+		if _, err := rand.Read(seed[:]); err != nil {
+			return fmt.Errorf("random extranonce: %w", err)
+		}
+		extraNonce = binary.LittleEndian.Uint64(seed[:])
+	}
+	return mine(ctx, rpc, payoutAddress, threads, bootstrapOnce, out, math.MaxUint32, extraNonce)
 }
 
 func runMinerWithNonceLimit(ctx context.Context, rpc *rpcClient, payoutAddress string, threads int, bootstrapOnce bool, out io.Writer, nonceLimit uint64) error {
+	return mine(ctx, rpc, payoutAddress, threads, bootstrapOnce, out, nonceLimit, 0)
+}
+
+// nextTemplate checks that Core is ready and returns a template that extends its tip.
+func nextTemplate(ctx context.Context, rpc *rpcClient, payoutScript []byte, bootstrapOnce bool) (blockTemplate, error) {
+	var none blockTemplate
+	var info chainInfo
+	if _, err := rpc.callWithRetry(ctx, readAttempts, "getblockchaininfo", []any{}, &info); err != nil {
+		return none, err
+	}
+	if info.Chain != "main" {
+		return none, permanentError{fmt.Errorf("BI3LYX Miner only supports Mainnet; Core reports chain %q", info.Chain)}
+	}
+	if info.Blocks == 0 {
+		if !bootstrapOnce {
+			if info.Headers > 0 {
+				return none, errors.New("BI3LYX Core is still syncing Mainnet; no mining work was requested")
+			}
+			return none, errors.New("Mainnet bootstrap is not ready: Core is waiting for post-Genesis blocks; no mining work was requested")
+		}
+		if info.BestBlockHash != mainnetGenesisHash || info.Headers != 0 || !info.InitialBlockDownload {
+			return none, permanent("bootstrap-once requires the expected Mainnet Genesis tip, no later headers, and initial block download")
+		}
+	} else if bootstrapOnce {
+		return none, permanent("bootstrap-once is only allowed while Core is at the Mainnet Genesis block")
+	}
+	if !bootstrapOnce && info.InitialBlockDownload {
+		return none, fmt.Errorf("BI3LYX Core is still syncing Mainnet (block %d of %d); no mining work was requested", info.Blocks, info.Headers)
+	}
+
+	template, err := getTemplate(ctx, rpc)
+	if err != nil {
+		var rpcErr *rpcCallError
+		if errors.As(err, &rpcErr) && rpcErr.method == "getblocktemplate" && rpcErr.code == rpcClientNotConnected {
+			return none, errors.New("BI3LYX Core RPC is reachable, but Core has no active P2P peers. getblocktemplate requires at least one peer; check getpeerinfo, peer discovery, and network/firewall settings. The miner already requests the segwit rule, and Core returned no mining work")
+		}
+		return none, err
+	}
+	if bootstrapOnce {
+		if template.Height != 1 || template.PreviousBlockHash != mainnetGenesisHash {
+			return none, permanent("Core returned a template that is not the expected block 1 over the Mainnet Genesis")
+		}
+		authorizedPayout, err := decodeSegwitAddress(template.BootstrapPayoutAddress, "bi3")
+		if err != nil || !bytes.Equal(authorizedPayout, payoutScript) {
+			return none, permanent("bootstrap payout address does not match the signed Core authorization")
+		}
+	} else if template.Height != info.Blocks+1 || template.PreviousBlockHash != info.BestBlockHash {
+		return none, errStaleTemplate // a block arrived between the two calls
+	}
+	if template.PowAlgorithm == "" {
+		template.PowAlgorithm = powSHA256d
+	}
+	if template.Height >= yespowerHeight && template.PowAlgorithm != powYespower {
+		return none, permanentError{fmt.Errorf("this BI3LYX Core is too old: it asks for %s at block %d, but the network uses yespower since block %d; install BI3LYX Core 1.3.0 or newer", template.PowAlgorithm, template.Height, yespowerHeight)}
+	}
+	if template.PowAlgorithm != powSHA256d && template.PowAlgorithm != powYespower {
+		return none, permanent("Core asked for an unknown proof-of-work algorithm: " + template.PowAlgorithm)
+	}
+	return template, nil
+}
+
+// waitNotice prints why the miner is waiting: once per problem, then every few minutes.
+type waitNotice struct {
+	last string
+	at   time.Time
+}
+
+func (n *waitNotice) report(out io.Writer, err error) {
+	message := err.Error()
+	if message == n.last && time.Since(n.at) < noticeInterval {
+		return
+	}
+	n.last, n.at = message, time.Now()
+	fmt.Fprintf(out, "Waiting for BI3LYX Core: %s\n", message)
+}
+
+func (n *waitNotice) clear(out io.Writer) {
+	if n.last != "" {
+		fmt.Fprintln(out, "BI3LYX Core is ready again")
+		n.last = ""
+	}
+}
+
+func sleepContext(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// watchTip cancels the work as soon as Core has another best block than the one it extends.
+func watchTip(ctx context.Context, rpc *rpcClient, previousBlock string, cancel context.CancelCauseFunc) {
+	for sleepContext(ctx, rpc.tipPoll) == nil {
+		var best string
+		if err := rpc.call(ctx, "getbestblockhash", []any{}, &best); err == nil && best != "" && best != previousBlock {
+			cancel(errNewTip)
+			return
+		}
+	}
+}
+
+// checkClock warns when this computer's clock disagrees with Core's peers. Core dates the
+// blocks with it: too far ahead, the local Core accepts a block that the network refuses.
+func checkClock(ctx context.Context, rpc *rpcClient, out io.Writer) {
+	var network struct {
+		TimeOffset int64 `json:"timeoffset"` // peers' median time minus ours
+	}
+	if err := rpc.call(ctx, "getnetworkinfo", []any{}, &network); err != nil {
+		return // mining itself reports connection problems
+	}
+	offset := network.TimeOffset
+	switch {
+	case offset <= -futureBlockLimit:
+		fmt.Fprintf(out, "WARNING: this computer's clock is %d minutes ahead of the network: the network will refuse your blocks. Set the clock automatically (NTP)\n", -offset/60)
+	case offset < -maxClockOffset:
+		fmt.Fprintf(out, "WARNING: this computer's clock is %d seconds ahead of the network. Set the clock automatically (NTP): blocks dated too far ahead are refused\n", -offset)
+	case offset > maxClockOffset:
+		fmt.Fprintf(out, "WARNING: this computer's clock is %d seconds behind the network. Set the clock automatically (NTP): blocks with a wrong time can be refused\n", offset)
+	}
+}
+
+func mine(ctx context.Context, rpc *rpcClient, payoutAddress string, threads int, bootstrapOnce bool, out io.Writer, nonceLimit, extraNonce uint64) error {
 	payoutScript, err := decodeSegwitAddress(payoutAddress, "bi3")
 	if err != nil {
 		return fmt.Errorf("payout address: %w", err)
@@ -198,77 +391,67 @@ func runMinerWithNonceLimit(ctx context.Context, rpc *rpcClient, payoutAddress s
 	if bootstrapOnce && threads != 1 {
 		return errors.New("bootstrap-once requires exactly one CPU thread")
 	}
-	var extraNonce uint64
+	var notice waitNotice
+	var meter rateMeter
+	var shownHeight int64
+	var rejections, staleTemplates int
+	var clockChecked time.Time
 	for {
-		var info chainInfo
-		if err := rpc.call(ctx, "getblockchaininfo", []any{}, &info); err != nil {
-			return err
-		}
-		if info.Chain != "main" {
-			return fmt.Errorf("BI3LYX Miner only supports Mainnet; Core reports chain %q", info.Chain)
-		}
-		if info.Blocks == 0 {
-			if !bootstrapOnce {
-				return errors.New("Mainnet bootstrap is not ready: Core is waiting for post-Genesis blocks; no mining work was requested")
-			}
-			if info.BestBlockHash != mainnetGenesisHash || info.Headers != 0 || !info.InitialBlockDownload {
-				return errors.New("bootstrap-once requires the expected Mainnet Genesis tip, no later headers, and initial block download")
-			}
-		} else if bootstrapOnce {
-			return errors.New("bootstrap-once is only allowed while Core is at the Mainnet Genesis block")
-		}
-		if !bootstrapOnce && info.InitialBlockDownload {
-			return errors.New("BI3LYX Core is still syncing Mainnet; no mining work was requested")
-		}
-
-		template, err := getTemplate(ctx, rpc)
+		template, err := nextTemplate(ctx, rpc, payoutScript, bootstrapOnce)
 		if err != nil {
-			var rpcErr *rpcCallError
-			if errors.As(err, &rpcErr) && rpcErr.method == "getblocktemplate" && rpcErr.code == rpcClientNotConnected {
-				return errors.New("BI3LYX Core RPC is reachable, but Core has no active P2P peers. getblocktemplate requires at least one peer; check getpeerinfo, peer discovery, and network/firewall settings. The miner already requests the segwit rule, and Core returned no mining work")
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			return err
+			var stop permanentError
+			if bootstrapOnce || errors.As(err, &stop) {
+				return err
+			}
+			if errors.Is(err, errStaleTemplate) {
+				staleTemplates++
+			}
+			if !errors.Is(err, errStaleTemplate) || staleTemplates > 5 {
+				notice.report(out, err)
+			}
+			if err := sleepContext(ctx, rpc.retryDelay); err != nil {
+				return err
+			}
+			continue
 		}
-		if bootstrapOnce {
-			if template.Height != 1 || template.PreviousBlockHash != mainnetGenesisHash {
-				return errors.New("Core returned a template that is not the expected block 1 over the Mainnet Genesis")
-			}
-			authorizedPayout, err := decodeSegwitAddress(template.BootstrapPayoutAddress, "bi3")
-			if err != nil || !bytes.Equal(authorizedPayout, payoutScript) {
-				return errors.New("bootstrap payout address does not match the signed Core authorization")
-			}
-		} else if template.Height != info.Blocks+1 || template.PreviousBlockHash != info.BestBlockHash {
-			return errors.New("Core returned a stale or inconsistent block template")
+		staleTemplates = 0
+		notice.clear(out)
+		if !bootstrapOnce && time.Since(clockChecked) >= clockCheckInterval {
+			checkClock(ctx, rpc, out)
+			clockChecked = time.Now()
 		}
 		header, transactions, target, err := prepareWorkWithExtraNonce(template, payoutScript, extraNonce)
 		if err != nil {
 			return err
 		}
 		algorithm := template.PowAlgorithm
-		if algorithm == "" {
-			algorithm = powSHA256d
+		if template.Height != shownHeight {
+			fmt.Fprintf(out, "Mining height %d (%s) with %d CPU thread(s)\n", template.Height, algorithm, threads)
+			shownHeight = template.Height
 		}
-		if _, err := powHash(algorithm, header[:]); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Mining height %d (%s) with %d CPU thread(s)\n", template.Height, algorithm, threads)
 		var nonce uint32
 		if bootstrapOnce {
-			nonce, err = findNonceWithLimit(ctx, algorithm, header, target, threads, out, nonceLimit)
+			nonce, err = findNonceWithLimit(ctx, algorithm, header, target, threads, out, nonceLimit, &meter)
 		} else {
-			workCtx, cancel := context.WithTimeout(ctx, templatePollInterval)
-			nonce, err = findNonceWithLimit(workCtx, algorithm, header, target, threads, out, nonceLimit)
+			tipCtx, newTip := context.WithCancelCause(ctx)
+			workCtx, cancel := context.WithTimeout(tipCtx, templatePollInterval)
+			go watchTip(workCtx, rpc, template.PreviousBlockHash, newTip)
+			nonce, err = findNonceWithLimit(workCtx, algorithm, header, target, threads, out, nonceLimit, &meter)
 			cancel()
-			if errors.Is(err, context.DeadlineExceeded) {
-				continue
+			newTip(nil)
+			if err != nil && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				continue // new block, or time to pick up new transactions
 			}
 		}
 		if errors.Is(err, errNonceSpaceExhausted) {
 			if bootstrapOnce {
 				return err
-			}
-			if extraNonce == math.MaxUint64 {
-				return errors.New("coinbase extranonce space exhausted")
 			}
 			extraNonce++
 			fmt.Fprintf(out, "Nonce space exhausted; refreshing Core work with extranonce %d\n", extraNonce)
@@ -287,13 +470,35 @@ func runMinerWithNonceLimit(ctx context.Context, rpc *rpcClient, payoutAddress s
 		}
 		block := serializeBlock(header, transactions)
 		blockHash := hex.EncodeToString(reverseCopy(doubleSHA256(header[:])))
-		var submitResult *string
-		if err := rpc.call(ctx, "submitblock", []any{hex.EncodeToString(block)}, &submitResult); err != nil {
-			return err
+		submitResult, attempts, err := submitBlock(ctx, rpc, block)
+		if err != nil {
+			err = fmt.Errorf("solved block %d (%s) could not be submitted: %w", template.Height, blockHash, err)
+			if bootstrapOnce || ctx.Err() != nil {
+				return err
+			}
+			fmt.Fprintln(out, err)
+			continue // nextTemplate waits until Core answers again
 		}
-		if submitResult != nil && *submitResult != "" {
-			return fmt.Errorf("Core rejected the solved block: %s", *submitResult)
+		switch {
+		case submitResult == "", submitResult == "duplicate" && attempts > 1:
+			// "duplicate": an earlier attempt reached Core and only its answer was lost.
+		case submitResult == "inconclusive" && !bootstrapOnce:
+			// Core stored the block without making it the tip: another block came first.
+			fmt.Fprintf(out, "Block %d arrived too late, another block came first: %s\n", template.Height, blockHash)
+			continue
+		default:
+			err := fmt.Errorf("Core rejected the solved block: %s", submitResult)
+			rejections++
+			if bootstrapOnce || rejections >= maxRejections {
+				return err
+			}
+			fmt.Fprintf(out, "%v (block %d, %s); asking for new work\n", err, template.Height, blockHash)
+			if err := sleepContext(ctx, rpc.retryDelay); err != nil {
+				return err
+			}
+			continue
 		}
+		rejections = 0
 		if bootstrapOnce {
 			var after chainInfo
 			if err := rpc.call(ctx, "getblockchaininfo", []any{}, &after); err != nil {
@@ -309,11 +514,70 @@ func runMinerWithNonceLimit(ctx context.Context, rpc *rpcClient, payoutAddress s
 	}
 }
 
-func findNonce(ctx context.Context, algorithm string, header [80]byte, target *big.Int, threads int, out io.Writer) (uint32, error) {
-	return findNonceWithLimit(ctx, algorithm, header, target, threads, out, math.MaxUint32)
+// submitBlock gives a solved block to Core. Ctrl+C does not throw the block away: the
+// submission may go on for a few more seconds.
+func submitBlock(ctx context.Context, rpc *rpcClient, block []byte) (string, int, error) {
+	submitCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() {
+		if sleepContext(submitCtx, shutdownGrace) == nil {
+			cancel()
+		}
+	})
+	defer stop()
+	var result *string
+	attempts, err := rpc.callWithRetry(submitCtx, submitAttempts, "submitblock", []any{hex.EncodeToString(block)}, &result)
+	if err != nil || result == nil {
+		return "", attempts, err
+	}
+	return *result, attempts, nil
 }
 
-func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, target *big.Int, threads int, out io.Writer, nonceLimit uint64) (uint32, error) {
+// rateMeter measures the hash rate over the time really spent hashing, across templates.
+type rateMeter struct {
+	hashes   atomic.Uint64
+	active   time.Duration // hashing time since the last report, before the current template
+	reported bool
+}
+
+func (m *rateMeter) report(out io.Writer, running time.Duration, target *big.Int) bool {
+	interval := firstRateReport
+	if m.reported {
+		interval = nextRateReports
+	}
+	active := m.active + running
+	if active < interval {
+		return false
+	}
+	rate := float64(m.hashes.Swap(0)) / active.Seconds()
+	m.active, m.reported = 0, true
+	fmt.Fprintf(out, "Hash rate: %.0f H/s%s\n", rate, blockEstimate(rate, target))
+	return true
+}
+
+// blockEstimate says how long a block takes on average at this rate and difficulty.
+func blockEstimate(rate float64, target *big.Int) string {
+	if rate <= 0 || target == nil || target.Sign() <= 0 {
+		return ""
+	}
+	expected := new(big.Float).Quo(new(big.Float).SetInt(new(big.Int).Lsh(big.NewInt(1), 256)), new(big.Float).SetInt(target))
+	hashes, _ := expected.Float64()
+	seconds := hashes / rate
+	value, unit := seconds/86400, "days"
+	switch {
+	case seconds < 5400:
+		value, unit = seconds/60, "minutes"
+	case seconds < 172800:
+		value, unit = seconds/3600, "hours"
+	}
+	return fmt.Sprintf(" (on average one block every %.1f %s at this difficulty)", value, unit)
+}
+
+func findNonce(ctx context.Context, algorithm string, header [80]byte, target *big.Int, threads int, out io.Writer) (uint32, error) {
+	return findNonceWithLimit(ctx, algorithm, header, target, threads, out, math.MaxUint32, &rateMeter{})
+}
+
+func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, target *big.Int, threads int, out io.Writer, nonceLimit uint64, meter *rateMeter) (uint32, error) {
 	if nonceLimit > math.MaxUint32 {
 		return 0, errors.New("nonce limit exceeds the 32-bit block header nonce space")
 	}
@@ -321,27 +585,31 @@ func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, 
 	defer cancel()
 	found := make(chan uint32, 1)
 	hashErr := make(chan error, threads)
-	var hashes atomic.Uint64
 	var workers sync.WaitGroup
 	for worker := 0; worker < threads; worker++ {
 		workers.Add(1)
 		go func(start int) {
 			defer workers.Done()
-			// yespower keeps an 8 MiB work area per OS thread: keep each worker on one thread.
-			runtime.LockOSThread()
-			defer runtime.UnlockOSThread()
+			hasher, err := newPowHasher(algorithm)
+			if err != nil {
+				hashErr <- err
+				cancel()
+				return
+			}
+			defer hasher.close()
 			workerHeader := header
 			for nonce := uint64(start); nonce <= nonceLimit; nonce += uint64(threads) {
 				if workCtx.Err() != nil {
 					return
 				}
 				binary.LittleEndian.PutUint32(workerHeader[76:80], uint32(nonce))
-				hash, err := powHash(algorithm, workerHeader[:])
+				hash, err := hasher.hash(workerHeader[:])
 				if err != nil {
 					hashErr <- err
 					cancel()
 					return
 				}
+				meter.hashes.Add(1)
 				if hashMeetsTarget(hash, target) {
 					select {
 					case found <- uint32(nonce):
@@ -350,7 +618,6 @@ func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, 
 					}
 					return
 				}
-				hashes.Add(1)
 			}
 		}(worker)
 	}
@@ -360,23 +627,19 @@ func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, 
 		close(finished)
 	}()
 	start := time.Now()
-	ticker := time.NewTicker(5 * time.Second)
+	defer func() { meter.active += time.Since(start) }()
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		select {
-		case nonce := <-found:
-			return nonce, nil
-		case <-ctx.Done():
-			// A worker may have solved the block just as the context ended.
-			select {
-			case nonce := <-found:
-				return nonce, nil
-			default:
+		case <-ticker.C:
+			if meter.report(out, time.Since(start), target) {
+				start = time.Now()
 			}
-			return 0, ctx.Err()
 		case <-finished:
-			// A worker sends its nonce before it returns, so "all workers finished" can
-			// be ready together with a solved block: never report that as exhausted.
+			// All workers stop within one hash of a found nonce, an error or the end of the
+			// context. Decide only now, in this order: a solved block always wins, and a
+			// template that ran out of time is not an exhausted nonce space.
 			select {
 			case nonce := <-found:
 				return nonce, nil
@@ -387,12 +650,10 @@ func findNonceWithLimit(ctx context.Context, algorithm string, header [80]byte, 
 				return 0, err
 			default:
 			}
-			return 0, errNonceSpaceExhausted
-		case <-ticker.C:
-			elapsed := time.Since(start).Seconds()
-			if elapsed > 0 {
-				fmt.Fprintf(out, "Hash rate: %.0f H/s\n", float64(hashes.Load())/elapsed)
+			if err := ctx.Err(); err != nil {
+				return 0, err
 			}
+			return 0, errNonceSpaceExhausted
 		}
 	}
 }
@@ -664,8 +925,12 @@ func decodeSegwitAddress(address, expectedHRP string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(program) < 2 || len(program) > 40 || version == 0 && len(program) != 20 && len(program) != 32 || version == 1 && len(program) != 32 {
+	if len(program) < 2 || len(program) > 40 || version == 0 && len(program) != 20 && len(program) != 32 || (version == 1 || version == 2) && len(program) != 32 {
 		return nil, errors.New("invalid SegWit witness program length")
+	}
+	if version > 2 {
+		// No rule protects these outputs yet: anyone could spend the reward.
+		return nil, fmt.Errorf("witness version %d addresses are not used by BI3LYX", version)
 	}
 	if version == 0 && checksum != 1 || version != 0 && checksum != 0x2bc830a3 {
 		return nil, errors.New("invalid Bech32 checksum variant")

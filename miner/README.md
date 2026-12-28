@@ -1,7 +1,7 @@
 # BI3LYX Miner for Debian
 
-This is an experimental, solo CPU miner for BI3LYX Mainnet. It is designed to
-stay within one or two CPU threads; it does not use a pool, GPU, or external
+This is an experimental, solo CPU miner for BI3LYX Mainnet. It uses one CPU
+thread unless you ask for more; it does not use a pool, GPU, or external
 mining service. It never starts automatically.
 
 ## Proof of work: yespower from block 1800
@@ -9,7 +9,7 @@ mining service. It never starts automatically.
 From block 1800, BI3LYX blocks are mined with yespower (CPU-friendly; see
 `core/doc/yespower.md`). The miner reads the algorithm from Core's block template
 (`powalgorithm`), so it needs **BI3LYX Core 1.3.0 or newer**; with an older Core it
-mines SHA-256d blocks that the network rejects after block 1800. Each thread uses
+stops with a message, because the network would reject its blocks. Each thread uses
 about 8 MiB of memory.
 
 ## Requirements
@@ -31,13 +31,20 @@ about 8 MiB of memory.
   RPC credentials into the miner, expose RPC to the Internet, or change the
   RPC bind address to a public interface.
 
+## Clock
+
+Let the system set its clock automatically (NTP, or "Set time automatically" in
+Windows). Blocks carry the computer's time, and the network refuses a block dated more
+than two hours ahead. The miner warns if the clock is more than a minute off.
+
 ## Start manually
 
 Launch **BI3LYX Miner** from the desktop menu, enter a receiving address, and
-confirm the start prompt. The default is one CPU thread; the UI caps the choice
-at two. The miner checks Core's chain and sync state before requesting work. It
-refreshes work periodically and submits a solved block only to the local Core
-node. If all 2^32 header nonces are exhausted without a solution, it requests a
+confirm the start prompt. The default is one CPU thread; you can choose up to the
+number of logical CPUs. Leave one or two free for Core and the desktop. The miner
+checks Core's chain and sync state before requesting work. It changes its work as
+soon as a new block arrives, refreshes it every 30 seconds to pick up new
+transactions, and submits a solved block only to the local Core node. If all 2^32 header nonces are exhausted without a solution, it requests a
 fresh template, changes the coinbase extranonce (which produces a new merkle
 root), and continues searching automatically. Before submission it checks that
 the header hash meets the template target; Core performs full consensus
@@ -47,6 +54,9 @@ Core's `getblocktemplate` also requires at least one active P2P peer on
 Mainnet, even when the RPC interface is reachable and the chain is synchronized.
 If the miner reports that Core is not connected, inspect `getpeerinfo` and
 restore peer connectivity; the miner already sends the required `segwit` rule.
+
+If Core is stopped, syncing or without peers, the miner prints what it is waiting
+for and starts again by itself. You do not need to restart it.
 
 By default, the miner refuses work at Genesis and while Core is syncing. Do not
 use `generatetoaddress`, `generateblock`, a test chain, or another RPC to bypass
@@ -70,7 +80,8 @@ For command-line use:
 bi3lyx-miner --address 'bi3...' --datadir "$HOME/.bi3lyx" --threads 1
 ```
 
-Press Ctrl+C to stop. No private key, seed phrase, or wallet backup is required
+`--threads` accepts 1 up to the number of logical CPUs. Several miners may use the
+same address: each one searches its own range. Press Ctrl+C to stop. No private key, seed phrase, or wallet backup is required
 by the miner; it only needs a public payout address.
 
 The explicit one-block bootstrap invocation is:

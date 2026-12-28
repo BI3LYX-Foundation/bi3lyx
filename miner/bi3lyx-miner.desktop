@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=BI3LYX Miner
-Comment=Miner CPU BI3LYX avec démarrage manuel
+Comment=BI3LYX CPU miner, started by hand
+Comment[fr]=Mineur CPU BI3LYX à démarrage manuel
 Exec=/usr/bin/bi3lyx-miner-gui
 Terminal=false
 Categories=Finance;Network;
